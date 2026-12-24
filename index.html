@@ -1,0 +1,1444 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>室內 3D 導覽</title>
+<!--
+  開啟方式：用 Chrome、Edge、Safari 或 Firefox 直接開啟這個檔案（可雙擊），不需要安裝或架設伺服器。
+  外部依賴：只有 Three.js 0.180.0（MIT 授權），開啟時從 jsDelivr 載入，失敗時改用 unpkg，因此需要網路。
+  離線使用：把 three.module.min.js 和 three.core.min.js 放在同一個資料夾，
+            將 THREE_SOURCES 第一項改成 './three.module.min.js'，再用本機伺服器開啟
+            （瀏覽器不允許雙擊開啟的頁面載入本機模組）。
+  戶外環境：窗外的地面、植栽、天空與建築是示意設定，圖面沒有依據（見程式第 6d 節）。
+  室內風格：右下角三個按鈕，或按 1、2、3。配色、貼圖與燈光設定都在程式第 6e 節的 STYLES。
+  房間導覽：按「開始導覽」。面積只依 CONFIRMED 裡的已確認尺寸計算，未填的房間顯示「待確認」。
+  調整尺寸：改下方 CONFIG。所有尺寸目前都是暫定假設，不是測量值。
+            家具用真實尺度並貼著牆線擺放；改動比例後，請重新確認通道與門扇淨空。
+-->
+<style>
+  :root{--ink:#23282c;--soft:#667078;--line:#d9dcdc;--paper:#fbfaf7;--mark:#c4512f}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#dfe5e8;color:var(--ink);
+    font:15px/1.6 "PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
+  canvas#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+  canvas#view.dragging{cursor:grabbing}
+  button{font:inherit;color:inherit;cursor:pointer;border:0;border-radius:6px;background:var(--paper);padding:8px 14px;white-space:nowrap}
+  button:hover{background:#fff}
+  button:focus-visible{outline:3px solid var(--mark);outline-offset:2px}
+  kbd{font:600 12px/1 ui-monospace,Menlo,Consolas,monospace;border:1px solid currentColor;border-radius:4px;padding:3px 6px;opacity:.75}
+  #room{position:fixed;left:20px;top:18px;background:var(--paper);border-radius:6px;padding:8px 14px}
+  #room b{font-size:18px;font-weight:600;margin-right:8px}
+  #room span{color:var(--soft);font-size:13px;font-variant-numeric:tabular-nums}
+  #bar{position:fixed;right:20px;top:18px;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;max-width:calc(100vw - 300px)}
+  #bar kbd{margin-left:6px}
+  #home{background:var(--mark);color:#fff}
+  #home:hover{background:#ad4426}
+  #dot{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;box-shadow:0 0 0 1.5px rgba(20,24,28,.55);pointer-events:none}
+  #prompt,#hint{position:fixed;left:50%;transform:translateX(-50%);background:rgba(28,32,36,.86);color:#fff;border-radius:6px;padding:8px 16px;pointer-events:none;white-space:nowrap}
+  #prompt{bottom:84px}
+  #hint{bottom:24px;font-size:13px}
+  #map{position:fixed;left:20px;bottom:20px;width:236px;background:var(--paper);border-radius:6px;padding:8px;cursor:pointer}
+  #map canvas{display:block;width:100%}
+  #map.big{left:50%;top:50%;bottom:auto;transform:translate(-50%,-50%);width:min(94vw,calc(88vh*1.24));padding:16px;box-shadow:0 12px 50px rgba(20,26,30,.35);z-index:3}
+  #time{position:fixed;right:20px;bottom:20px;width:292px;background:var(--paper);border-radius:6px;padding:10px 14px 11px}
+  #styles{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:0 -4px 9px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+  #styles button{padding:6px 2px 5px;font-size:13px;line-height:1.3;border:1.5px solid transparent;text-align:center;color:var(--soft)}
+  #styles i{display:flex;height:14px;margin:0 6px 5px;border-radius:4px;overflow:hidden;box-shadow:0 0 0 1px rgba(35,40,44,.16)}#styles i span{flex:1}
+  #styles [aria-pressed=true]{border-color:var(--ink);color:var(--ink);font-weight:600}
+  #mix{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;opacity:0}
+  #time .top{display:flex;align-items:baseline;gap:8px}
+  #time b{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
+  #phase{color:var(--soft);font-size:13px}
+  #nextphase{margin-left:auto;padding:2px 0 2px 8px;font-size:13px;background:none}
+  #nextphase:hover{color:var(--mark)}#nextphase kbd{margin-left:6px}
+  #hour{-webkit-appearance:none;appearance:none;display:block;width:100%;height:24px;margin:4px 0 6px;background:none;cursor:pointer}
+  #hour::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(90deg,#a9cde3,#cfe0e6 38%,#ffc27a 58%,#d9785a 67%,#2d3f74 77%,#0b1734)}
+  #hour::-moz-range-track{height:8px;border-radius:4px;background:linear-gradient(90deg,#a9cde3,#cfe0e6 38%,#ffc27a 58%,#d9785a 67%,#2d3f74 77%,#0b1734)}
+  #hour::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;margin-top:-6px;border-radius:50%;background:#fff;border:2px solid var(--ink)}
+  #hour::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:#fff;border:2px solid var(--ink)}
+  #hour:focus-visible{outline:3px solid var(--mark);outline-offset:2px;border-radius:6px}
+  #lamps{display:flex;gap:14px;font-size:13px;color:var(--soft)}
+  #lamps span::before{content:"";display:inline-block;width:8px;height:8px;margin-right:5px;border-radius:50%;border:1.5px solid #a9b0b4;vertical-align:1px}
+  #time small{display:block;margin-top:6px;font-size:12px;line-height:1.4;color:var(--soft)}
+  #lamps .on{color:var(--ink)}#lamps .on::before{background:#ffb84d;border-color:#e0922a}
+  #dims{position:fixed;right:0;top:0;bottom:0;width:min(520px,100vw);background:var(--paper);overflow:auto;padding:22px 26px 40px;z-index:4;box-shadow:-10px 0 40px rgba(20,26,30,.22)}
+  #dims h2{font-size:20px;margin:0 0 6px}
+  #dims h3{font-size:15px;margin:24px 0 4px}
+  #dims p{margin:0 0 8px;color:var(--soft)}
+  #dims table{width:100%;border-collapse:collapse;font-size:14px}
+  #dims td,#dims th{padding:5px 8px 5px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-weight:400}
+  #dims th{color:var(--soft);font-size:13px}
+  #dims td.n,#dims th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  #dims .styles td,#dims .styles th{text-align:left;white-space:normal;font-size:13px;line-height:1.5}#dims .styles td:first-child{white-space:nowrap}
+  #dims ul{margin:4px 0;padding-left:20px}
+  #dims .x{position:sticky;top:0;float:right;background:var(--ink);color:#fff}
+  #start{position:fixed;inset:0;display:grid;place-items:center;background:rgba(223,229,232,.72);z-index:5;padding:20px;overflow:auto}
+  #start>div{background:var(--paper);border-radius:10px;padding:30px 34px;width:min(480px,100%)}
+  #start h1{font-size:26px;line-height:1.3;margin:0 0 8px;font-weight:600}
+  #start p{margin:0 0 16px}
+  #start dl{display:grid;grid-template-columns:auto 1fr;gap:9px 16px;margin:0 0 22px;align-items:center}
+  #start dt{white-space:nowrap}#start dd{margin:0}
+  #gotour{background:var(--mark);color:#fff;font-weight:600;padding:12px 26px;margin-right:10px}
+  #gotour:hover{background:#ad4426}#gotour:disabled{background:#9aa1a5;cursor:default}
+  #go{padding:11px 22px;border:1.5px solid var(--ink)}#go:disabled{display:none}
+  #start small{display:block;margin-top:16px;color:var(--soft)}
+  [hidden]{display:none!important}
+  #fade{position:fixed;inset:0;background:#23282c;opacity:0;pointer-events:none;transition:opacity .25s}#fade.on{opacity:1}
+  #guide{position:fixed;left:276px;right:332px;bottom:20px;display:flex;justify-content:center;pointer-events:none;z-index:3}
+  #guide>div{pointer-events:auto;background:var(--paper);border-radius:6px;padding:12px 16px 13px;width:min(460px,100%);display:grid;grid-template-columns:1fr auto auto;gap:9px 8px;align-items:center}
+  #guide p{grid-column:1/-1;margin:0;display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  #guide b{font-size:22px;line-height:1.3;font-weight:600}#tourarea{font-size:15px;font-variant-numeric:tabular-nums}
+  #tourstep{color:var(--soft);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+  #guide button{border:1px solid var(--line);padding:6px 10px;font-size:14px}#guide kbd{margin-left:6px;font-size:11px}
+  .touring #tourbtn,.touring #alldoors,.touring #room,.touring #dot,.touring #hint,.touring #prompt{display:none}
+  .touring #map.big{top:calc(50% - 32px);width:min(94vw,calc((100vh - 240px)*1.24))}
+  @media (max-width:1080px){#prompt,#hint{left:calc(50vw - 28px);max-width:calc(100vw - 590px);width:max-content;white-space:normal;text-align:center}#prompt{bottom:96px}#guide kbd{display:none}}
+  @media (max-width:940px){#room span{display:none}#map:not(.big){width:150px}#prompt,#hint{left:calc(50vw - 71px);max-width:calc(100vw - 500px)}#guide{left:190px}#guide>div{grid-template-columns:1fr 1fr}#tourstep{grid-column:1/-1}}
+  @media (max-width:760px){#time{right:12px;width:calc(100vw - 194px)}#time kbd,#lamps{display:none}#bar{max-width:calc(100vw - 40px);top:72px}#bar kbd{display:none}#map{width:150px}#hint{display:none}#guide{left:20px;right:12px;bottom:200px}#prompt{left:50%;max-width:none;bottom:204px}#guide>div{grid-template-columns:1fr auto auto}#tourstep{grid-column:auto}}
+</style>
+</head>
+<body>
+<canvas id="view" aria-label="室內 3D 導覽畫面"></canvas>
+<canvas id="mix" aria-hidden="true"></canvas>
+<div id="fade"></div>
+<div id="dot" hidden></div>
+<div id="room" hidden aria-live="polite"><b></b><span></span></div>
+<nav id="bar" hidden>
+  <button id="tourbtn">開始導覽<kbd>G</kbd></button>
+  <button id="home">返回入口<kbd>R</kbd></button>
+  <button id="alldoors">開啟所有門</button>
+  <button id="plan">平面圖<kbd>M</kbd></button>
+  <button id="showdims">暫定尺寸<kbd>T</kbd></button>
+</nav>
+<div id="map" hidden title="圓點是鏡頭位置，扇形是觀看方向。點擊放大平面圖"><canvas></canvas></div>
+<section id="time" hidden aria-label="室內風格與日夜切換">
+  <div id="styles" role="group" aria-label="室內風格"></div>
+  <div class="top"><b id="clock"></b><span id="phase"></span><button id="nextphase">切換日夜<kbd>N</kbd></button></div>
+  <input id="hour" type="range" min="12" max="21" step="any" aria-label="時刻">
+  <div id="lamps"><span>天花燈</span><span>檯燈</span><span>櫃內燈</span></div>
+  <small>窗外環境為示意設定，圖面沒有依據</small>
+</section>
+<section id="guide" hidden aria-label="房間導覽"><div>
+  <p aria-live="polite"><b id="tourroom"></b><span id="tourarea"></span></p>
+  <span id="tourstep"></span>
+  <button id="tourpause">暫停<kbd>空白鍵</kbd></button><button id="tourend">結束導覽<kbd>Esc</kbd></button>
+</div></section>
+<div id="prompt" hidden></div>
+<div id="hint" hidden></div>
+<aside id="dims" hidden aria-label="暫定尺寸"></aside>
+<div id="start"><div>
+  <h1>室內 3D 導覽</h1>
+  <p>依平面圖建立的格局，加上家具，可切換三種室內風格。圖面沒有標註尺寸，模型中的尺寸全部是暫定假設。窗外的地面、植栽與建築是示意設定，圖面沒有依據。</p>
+  <dl>
+    <dt><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dt><dd>移動，按住 <kbd>Shift</kbd> 加快</dd>
+    <dt>滑鼠</dt><dd>環顧四周，按 <kbd>Esc</kbd> 放開游標</dd>
+    <dt><kbd>E</kbd> 或點擊</dt><dd>開關面前的門</dd>
+    <dt><kbd>N</kbd> 或右下滑桿</dt><dd>切換白天、黃昏、夜晚</dd>
+    <dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>切換風格：現代白色、溫暖北歐、深色奢華</dd>
+    <dt><kbd>R</kbd></dt><dd>返回入口</dd>
+    <dt><kbd>G</kbd></dt><dd>自動導覽各房間，<kbd>空白鍵</kbd> 暫停，<kbd>Esc</kbd> 結束</dd>
+  </dl>
+  <button id="gotour" disabled>載入中…</button><button id="go" disabled>自由走動</button>
+  <small id="status">正在載入 Three.js（需要網路）。</small>
+</div></div>
+
+<script type="module">
+const THREE_SOURCES = [
+  'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js',
+  'https://unpkg.com/three@0.180.0/build/three.module.min.js',
+];
+
+/* ───────── 1. 暫定尺寸（公尺；cmPerPx 除外） ─────────
+   圖面沒有任何標註尺寸，以下全部是假設值。                              */
+const CONFIG = {
+  cmPerPx: 1.35,        // 比例：由「房門含框約 85 cm」推得。拿到任一實際尺寸後，改成 實際公分 ÷ 圖上像素
+  ceiling: 2.80,        // 室內淨高
+  doorHead: 2.10,       // 門高
+  windowSill: 0.90,     // 一般窗台高
+  windowHead: 2.20,     // 窗頂高（含客廳落地門窗）
+  bathSill: 1.20,       // 浴室窗台高
+  parapet: 1.10,        // 陽台女兒牆與格柵高
+  drop: 0.05,           // 浴室、陽台地坪降低
+  leaf: 0.04,           // 門片厚
+  jamb: 0.05,           // 門框寬
+  frame: 0.05,          // 窗框寬
+  swing: 88,            // 平開門開啟角度（度）
+  tile: 0.60,           // 地磚模矩
+  eye: 1.60,            // 人眼高度
+  body: 0.20,           // 碰撞半徑
+  walk: 1.7, run: 3.2,  // 移動速度（公尺／秒）
+  startHour: 17.25,     // 開啟時的時刻（12–21），17.25 = 17:15
+  ground: 6.40,         // 示意設定：室內地坪比戶外地面高多少（約三樓；圖面沒有樓層資料）
+};
+
+/* 已確認的房間淨尺寸（公分）。導覽只依這裡的數值計算面積；沒有填的房間一律顯示「待確認」。
+   圖面沒有標註尺寸，所以目前是空的。寫法：'主臥': [[寬, 深]]；L 形空間拆成幾個不重疊的矩形，例如 '客廳': [[寬, 深], [寬, 深]]。 */
+const CONFIRMED = {
+};
+
+/* ───────── 2. 平面資料 ─────────
+   座標單位是原圖像素（1200×952，左上角為原點），只描述相對位置。
+   實際大小一律由 CONFIG.cmPerPx 換算，拿到真實尺寸後改那一行即可。
+   矩形格式：[左, 上, 右, 下]                                           */
+const PLAN = {
+  walls: [
+    // 上方外牆、柱與管道間
+    [149,99,221,166], [149,166,186.5,224], [404,99,465,137], [444,137,465,166],
+    [608,99,668,166], [591.5,155,608,166], [668,155,679,166],
+    [808,87,874,166], [874,154,918,166],
+    // 主浴外牆與左下管道間
+    [49,213,60.5,224], [49,322,60,474], [40,474,60,523], [60,481,106,523],
+    // 主浴／主臥隔牆
+    [179.5,224,186.5,385], [179.5,438.5,186.5,502],
+    // 主臥、走道下緣的橫牆
+    [181,501,245,513], [245,500.5,463,508], [526.5,500.5,533.5,508], [585.5,500.5,657,508],
+    // 主臥床頭側雙層牆（中間夾縫收拉門）
+    [444,222,447,431], [452,222,459,431],
+    // 健身房下牆、右牆
+    [459,424,595.5,431], [659,222,666,431],
+    // 小孩房
+    [234,513,245,551], [234,662,245,700], [181,700,247,777], [247,700,533.5,711],
+    [526.5,508,533.5,700],
+    // 公共浴室、管道間
+    [650,508,657,625], [617.5,625,657,711],
+    // 廚房
+    [644.5,711,655,767.5], [644.5,836,655,882], [644.5,882,723,917], [723,882,880,893],
+    [869.5,764,880,882], [808,700,880,764],
+    // 下陽台轉角短牆
+    [484,768,517,788],
+    // 玄關與右側外牆
+    [880,728.5,1071,739.5], [1060,692,1071,728.5], [1060,565.5,1071,595],
+    [1059,565.5,1160,577], [1148,166,1160,565.5], [1145,57,1163,166],
+    // 儲藏室上側薄板
+    [1059,501,1148,507],
+  ],
+  // 玄關隔屏：兩端實心、中段玻璃
+  screenPosts: [[919,551,926.5,577], [919,700,926.5,728.5]],
+  screenGlass: [921.5,577,924,700],
+  // 陽台女兒牆與格柵
+  parapets: [[879,39,890,98], [874,87,879,98], [890,39,1163,50], [1145,50,1163,57],
+             [506,788,517,906], [506,906,644.5,917]],
+  railing: [247,768,484,777],
+  // 暫定封板：圖上夾縫靠書房櫃體遮住，本階段沒有櫃體
+  coverPanels: [[671,222,672.5,290], [666,288.5,671,290]],
+
+  windows: [
+    { name:'主臥窗',       r:[221,127,404,137],       n:3, type:'normal' },
+    { name:'健身房窗',     r:[465,155,591.5,166],     n:2, type:'normal' },
+    { name:'書房窗',       r:[679,155,808,166],       n:2, type:'normal' },
+    { name:'小孩房窗',     r:[234,551,245,662],       n:2, type:'normal' },
+    { name:'主浴上窗',     r:[60.5,213,149,224],      n:1, type:'bath' },
+    { name:'主浴左窗',     r:[49,224,60,322],         n:1, type:'bath' },
+    { name:'主浴下窗',     r:[106,502,181,513],       n:1, type:'bath' },
+    { name:'公共浴室窗',   r:[533.5,700,617.5,711],   n:2, type:'bath' },
+  ],
+
+  // axis：牆的走向（x＝圖面左右、z＝圖面上下）。hinge：min＝左／上端、max＝右／下端
+  // into：開啟方向，+1 往右／下、-1 往左／上
+  swingDoors: [
+    { name:'健身房',       r:[595.5,424,659,431],     axis:'x', hinge:'max', into:-1 },
+    { name:'小孩房',       r:[463,500.5,526.5,508],   axis:'x', hinge:'max', into: 1 },
+    { name:'公共浴室',     r:[533.5,500.5,585.5,508], axis:'x', hinge:'min', into: 1 },
+    { name:'主浴',         r:[179.5,385,186.5,438.5], axis:'z', hinge:'min', into:-1 },
+    { name:'廚房－下陽台', r:[644.5,767.5,655,836],   axis:'z', hinge:'min', into:-1, glazed:true },
+    { name:'儲藏室',       r:[1059,507,1065,565.5],   axis:'z', hinge:'min', into:-1, plain:true },
+  ],
+  // header：門楣範圍；leaves：關閉時的門片；move：完全開啟的位移（像素）
+  slideDoors: [
+    { name:'主臥－走道',   header:[446,431,453,500.5], pass:[444,431,459,500.5],
+      leaves:[{ r:[448,428,451,500.5], move:[0,-68] }] },
+    { name:'主臥－健身房', header:[446,166,453,222],   pass:[444,166,459,222],
+      leaves:[{ r:[448,166,451,225], move:[0, 54] }] },
+    { name:'健身房－書房', header:[664,166,671.5,222], pass:[659,166,672.5,222],
+      leaves:[{ r:[667,166,670,225], move:[0, 54] }] },
+    { name:'廚房－餐廳',   header:[655,700,808,711],   pass:[697.5,700,808,711], glazed:true,
+      leaves:[{ r:[697.5,700.7,735,703.3], move:[-41.5,0] },
+              { r:[733.5,703.9,771,706.5], move:[-77.5,0] },
+              { r:[770,707.1,808,709.7],   move:[-114,0] }] },
+  ],
+  balconyDoor: { name:'客廳－上陽台', r:[918,154,1145,166], n:3 },
+  mainDoor:    { name:'大門', r:[1060,595,1071,692], leaf:[607,680] },
+
+  // 地坪：後面的覆蓋前面的。level：'in' 室內、'wet' 浴室、'out' 陽台
+  floors: [
+    { m:'wood', level:'in',  r:[179.5,137,459,508] },  { m:'wood', level:'in', r:[446,166,668,508] },
+    { m:'wood', level:'in',  r:[650,166,1160,570] },   { m:'wood', level:'in', r:[650,500,926.5,739] },
+    { m:'wood', level:'in',  r:[240,500.5,533,705] },  { m:'wood', level:'in', r:[644.5,700,875,888] },
+    { m:'deck', level:'in',  r:[186.5,137,444,222] },  { m:'deck', level:'in', r:[444,166,1148,222] },
+    { m:'deck', level:'in',  r:[918,154,1145,166] },   { m:'deck', level:'in', r:[1113,222,1148,411] },
+    { m:'dark', level:'in',  r:[926.5,565.5,1071,728.5] },
+    { m:'tile', level:'wet', r:[60,224,179.5,502] },   { m:'tile', level:'wet', r:[533.5,508,650,700] },
+    { m:'tile', level:'out', r:[890,50,1145,154] },    { m:'tile', level:'out', r:[874,98,890,154] },
+    { m:'tile', level:'out', r:[247,711,644.5,768] },  { m:'tile', level:'out', r:[247,768,484,777] },
+    { m:'tile', level:'out', r:[517,768,644.5,906] },
+  ],
+
+  // 房間：dim 為淨尺寸範圍，zone 為導覽時判斷所在位置的範圍
+  rooms: [
+    { name:'主臥',     en:'MASTER ROOM',     dim:[186.5,137,444,500.5],   zone:[[180,137,448,504]] },
+    { name:'主浴',     en:'MASTER BATHROOM', dim:[60,224,179.5,502],      zone:[[49,213,183,513]] },
+    { name:'健身房',   en:'GYM',             dim:[459,166,659,424],       zone:[[448,155,667,427]] },
+    { name:'走道',     en:'（圖面未標名）',  dim:[459,431,659,500.5],     zone:[[448,427,662,504]] },
+    { name:'小孩房',   en:'KID’S ROOM',      dim:[245,508,526.5,700],     zone:[[234,504,530,711]] },
+    { name:'公共浴室', en:'PUBLIC BATHROOM', dim:[533.5,508,650,700],     zone:[[530,504,654,711]] },
+    { name:'儲藏室',   en:'STORAGE',        dim:[1065,507,1148,565.5],   zone:[[1062,501,1160,577]] },
+    { name:'玄關',     en:'ENTRANCE',        dim:[926.5,565.5,1060,728.5],zone:[[923,565.5,1071,740]] },
+    { name:'廚房',     en:'KITCHEN',         dim:[655,711,869.5,882],     zone:[[650,705.5,880,893]] },
+    { name:'書房',     en:'STUDY ROOM',      dim:[666,166,866,431],       zone:[[667,155,866,431]], open:true },
+    { name:'客廳',     en:'LIVING ROOM',     dim:[866,166,1148,565.5],    zone:[[866,160,1160,500.5],[923,500.5,1160,565.5]], open:true },
+    { name:'餐廳',     en:'DINING ROOM',    dim:[657,500.5,919,700],     zone:[[650,431,923,740]], open:true },
+    { name:'上陽台',   en:'BALCONY',         dim:[890,50,1145,154],       zone:[[874,39,1163,160]] },
+    { name:'下陽台',   en:'BALCONY',         dim:[517,711,644.5,906],     zone:[[247,711,650,917]] },
+  ],
+  extraDims: [{ name:'下陽台窄區', dim:[247,711,517,768] }],
+  spawn: { at:[994,662], yaw:0.10 },
+};
+
+/* ───────── 3. 平面 → 格網 ─────────
+   所有矩形的邊界組成一張不等距格網，每格記錄哪些高度帶是實體。
+   3D 幾何、碰撞、光線和平面圖都由這張格網產生，因此彼此一定一致。        */
+const S = CONFIG.cmPerPx / 100, OX = 600, OY = 480;
+const X = px => (px - OX) * S, Z = py => (py - OY) * S;
+const PXX = x => x / S + OX, PXY = z => z / S + OY;
+const H = CONFIG.ceiling, BASE = -CONFIG.drop;
+const LEVEL = { in: 0, wet: -CONFIG.drop, out: -CONFIG.drop };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const bands = [...new Set([BASE, 0, CONFIG.parapet, CONFIG.windowSill, CONFIG.bathSill, CONFIG.doorHead, CONFIG.windowHead, H])].sort((a, b) => a - b);
+const NB = bands.length - 1;
+const bits = (lo, hi) => { let m = 0; for (let k = 0; k < NB; k++) if (bands[k] >= lo - 1e-6 && bands[k + 1] <= hi + 1e-6) m |= 1 << k; return m; };
+
+const headers = [...PLAN.swingDoors.map(d => d.r), ...PLAN.slideDoors.map(d => d.header), PLAN.mainDoor.r];
+const solids = [
+  ...[...PLAN.walls, ...PLAN.screenPosts, ...PLAN.coverPanels].map(r => ({ r, m: bits(BASE, H), k: 1 })),
+  ...PLAN.parapets.map(r => ({ r, m: bits(BASE, CONFIG.parapet), k: 3 })),
+  ...PLAN.windows.map(w => ({ r: w.r, m: bits(BASE, w.type === 'bath' ? CONFIG.bathSill : CONFIG.windowSill) | bits(CONFIG.windowHead, H), k: 2 })),
+  ...headers.map(r => ({ r, m: bits(CONFIG.doorHead, H), k: 0 })),
+  { r: PLAN.balconyDoor.r, m: bits(CONFIG.windowHead, H), k: 2 },
+];
+const uniq = a => a.sort((p, q) => p - q).filter((v, i) => !i || v - a[i - 1] > 1e-6);
+const gx = uniq([...solids, ...PLAN.floors].flatMap(s => [s.r[0], s.r[2]]));
+const gy = uniq([...solids, ...PLAN.floors].flatMap(s => [s.r[1], s.r[3]]));
+const NX = gx.length - 1, NY = gy.length - 1;
+const mask = new Uint16Array(NX * NY), kind = new Uint8Array(NX * NY), floorOf = new Int8Array(NX * NY).fill(-1);
+const fill = (r, f) => { for (let j = 0; j < NY; j++) if (gy[j] >= r[1] - 1e-6 && gy[j + 1] <= r[3] + 1e-6) for (let i = 0; i < NX; i++) if (gx[i] >= r[0] - 1e-6 && gx[i + 1] <= r[2] + 1e-6) f(j * NX + i); };
+solids.forEach(s => fill(s.r, c => { mask[c] = s.m; kind[c] = s.k; }));
+PLAN.floors.forEach((f, n) => fill(f.r, c => { floorOf[c] = n; }));
+const locate = (arr, v) => { if (v < arr[0] || v >= arr[arr.length - 1]) return -1; let a = 0, b = arr.length - 1; while (b - a > 1) { const m = (a + b) >> 1; if (arr[m] <= v) a = m; else b = m; } return a; };
+const cellAt = (px, py) => { const i = locate(gx, px), j = locate(gy, py); return i < 0 || j < 0 ? -1 : j * NX + i; };
+const FULL = (1 << NB) - 1;
+const isOut = c => c < 0 || (floorOf[c] < 0 ? !mask[c] : PLAN.floors[floorOf[c]].level === 'out');
+
+/* ───────── 4. 間接光 ─────────
+   在平面上從每個點往四周找窗戶與天空，再做兩次反彈，得到各處的明暗。
+   只影響觀感，不是照度模擬。門一律視為開啟。                             */
+function lightField() {
+  const res = 0.1, x0 = X(gx[0]) - 0.4, z0 = Z(gy[0]) - 0.4;
+  const w = Math.ceil((X(gx[NX]) + 0.4 - x0) / res), h = Math.ceil((Z(gy[NY]) + 0.4 - z0) / res);
+  const cell = new Int32Array(w * h), side = new Uint8Array(w * h);      // side：0 牆內、1 室內、2 室外
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const c = cellAt(PXX(x0 + (i + .5) * res), PXY(z0 + (j + .5) * res));
+    cell[j * w + i] = c; side[j * w + i] = isOut(c) ? 2 : kind[c] === 1 ? 0 : 1;
+  }
+  const side0 = side.slice(), R = 40, idx = [], L = new Float32Array(w * h), O = new Float32Array(w * h);
+  for (let k = 0; k < w * h; k++) { if (side[k] === 2) L[k] = O[k] = 1; else if (side[k]) idx.push(k); }
+  const direct = new Float32Array(idx.length * R), hit = new Int32Array(idx.length * R);
+  idx.forEach((k, n) => {
+    const px = x0 + (k % w + .5) * res, pz = z0 + ((k / w | 0) + .5) * res;
+    for (let a = 0; a < R; a++) {
+      const t = (a + (k * 0.618) % 1) / R * Math.PI * 2, dx = Math.cos(t), dz = Math.sin(t);
+      let last = k, glass = false, d = 0;
+      for (d = 0.07; d < 12; d += 0.07) {
+        const x = px + dx * d, z = pz + dz * d, c = cellAt(PXX(x), PXY(z));
+        if (isOut(c)) { direct[n * R + a] = (glass ? 0.62 : 1) / (1 + 0.28 * d); last = -1; break; }
+        if (kind[c] === 1) break;
+        if (kind[c] === 2) glass = true; else last = Math.floor((z - z0) / res) * w + Math.floor((x - x0) / res);
+      }
+      hit[n * R + a] = last; O[k] += Math.min(d, .7) / .7 / R;            // 附近越空曠越亮，牆角較暗
+    }
+  });
+  const base = idx.map((k, n) => { let s = 0; for (let a = 0; a < R; a++) s += direct[n * R + a]; return s / R; });
+  let cur = new Float32Array(w * h); idx.forEach((k, n) => cur[k] = base[n]);
+  for (let pass = 0; pass < 2; pass++) {
+    const nx = new Float32Array(w * h);
+    idx.forEach((k, n) => { let s = 0; for (let a = 0; a < R; a++) { const q = hit[n * R + a]; if (q >= 0) s += cur[q]; } nx[k] = base[n] + 0.8 * s / R; });
+    cur = nx;
+  }
+  idx.forEach(k => L[k] = cur[k]);
+  const near = (k, f) => { for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) { const q = k + y * w + x; if (q >= 0 && q < w * h) f(q); } };
+  for (const F of [L, O]) { const src = F.slice(); idx.forEach(k => { let s = 0, n = 0; near(k, q => { if (side[q] === 1) { s += src[q]; n++; } }); F[k] = s / n; }); }
+  // 牆內的點以鄰近值補滿（室內優先），牆面取樣時才不會混到牆的另一側
+  for (const want of [1, 1, 2, 2]) { const was = side.slice(); for (let k = 0; k < w * h; k++) { if (was[k]) continue; let a = 0, b = 0, n = 0; near(k, q => { if (was[q] === want) { a += L[q]; b += O[q]; n++; } }); if (n) { L[k] = a / n; O[k] = b / n; side[k] = want; } } }
+  const data = new Uint8Array(w * h * 4);
+  for (let k = 0; k < w * h; k++) { data[k * 4] = clamp(L[k], 0, 1) * 255; data[k * 4 + 1] = clamp(O[k], 0, 1) * 255; data[k * 4 + 3] = 255; }
+  // 燈光在房間內反彈兩次後的底光；牆內的點以鄰近值補滿
+  const bounce = E => { const pass = src => { const o = new Float32Array(w * h); idx.forEach((k, n) => { let s = 0; for (let a = 0; a < R; a++) { const q = hit[n * R + a]; if (q >= 0) s += src[q]; } o[k] = s / R; }); return o; };
+    const g = pass(E), one = E.map((e, k) => .5 * (.35 * e + .65 * g[k])), two = pass(one), out = one.map((v, k) => v + .5 * two[k]), full = side0.slice();
+    for (let p = 0; p < 5; p++) { const src = out.slice(); idx.forEach(k => { let s = 0, n = 0; near(k, q => { if (side0[q] === 1) { s += src[q]; n++; } }); out[k] = s / n; }); }
+    for (let p = 0; p < 2; p++) { const was = full.slice(); for (let k = 0; k < w * h; k++) { if (was[k]) continue; let s = 0, n = 0; near(k, q => { if (was[q] === 1) { s += out[q]; n++; } }); if (n) { out[k] = s / n; full[k] = 1; } } } return out; };
+  return { data, w, h, x0, z0, sx: w * res, sz: h * res, bounce };
+}
+
+/* ───────── 5. 載入 Three.js 與場景 ───────── */
+const $ = id => document.getElementById(id);
+const fail = msg => { $('gotour').textContent = '無法開始'; $('gotour').disabled = $('go').disabled = true; $('status').textContent = msg; };
+let THREE;
+for (const url of THREE_SOURCES) { try { THREE = await import(url); break; } catch (e) { console.warn('Three.js 載入失敗', url, e); } }
+if (!THREE) { fail('Three.js 載入失敗。請確認網路連線後重新整理。'); throw new Error('three.js unavailable'); }
+
+const canvas = $('view');
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
+catch (e) { fail('瀏覽器無法啟用 WebGL。請開啟硬體加速，或改用其他瀏覽器。'); throw e; }
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(62, 1, 0.04, 460);
+camera.rotation.order = 'YXZ';
+
+const field = lightField();
+const fieldTex = new THREE.DataTexture(field.data, field.w, field.h, THREE.RGBAFormat);
+fieldTex.magFilter = fieldTex.minFilter = THREE.LinearFilter; fieldTex.needsUpdate = true;
+
+// 在標準材質的間接光上乘入上面算出的明暗，並在牆角、牆腳和天花交界稍微壓暗
+const shadeU = { value: null }, shadeBox = { value: new THREE.Vector4() };   // 家具接觸陰影，見 6b
+const lampU = { uOn: { value: new THREE.Vector3() }, uDay: { value: new THREE.Vector2(.4, .4) }, uLamp: { value: null }, uIdx: { value: null }, uVis: { value: null }, uBounce: { value: null }, uAtlas: { value: 1 }, uWarm: { value: new THREE.Vector3(1, .80, .59) }, uPal: { value: null } };   // 室內燈，見 6c
+function lit(mat) {
+  mat.dithering = true;
+  mat.onBeforeCompile = s => {
+    s.uniforms.uField = { value: fieldTex };
+    s.uniforms.uBox = { value: new THREE.Vector4(field.x0, field.z0, field.sx, field.sz) };
+    s.uniforms.uShade = shadeU; s.uniforms.uShadeBox = shadeBox; Object.assign(s.uniforms, lampU);
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform sampler2D uPal;')
+      .replace('#include <color_vertex>', '#include <color_vertex>\n#ifdef USE_COLOR\nvColor=texelFetch(uPal, ivec2(int(color.x+.5), 0), 0).rgb;\n#endif')   // 家具頂點只記顏色編號，換風格時只換色票
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvWP=(modelMatrix*vec4(transformed,1.)).xyz; vWN=normalize(mat3(modelMatrix)*objectNormal);');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform sampler2D uField; uniform vec4 uBox; uniform sampler2D uShade; uniform vec4 uShadeBox; uniform vec3 uOn; uniform vec2 uDay; uniform vec3 uWarm; uniform sampler2D uLamp, uIdx, uVis, uBounce; uniform float uAtlas;')
+      .replace('#include <lights_fragment_begin>', `#include <lights_fragment_begin>
+        if (uOn.x > .002) { vec2 lp = vWP.xz + vWN.xz*.12; ivec2 fs = textureSize(uField, 0), c = ivec2(clamp((lp - uBox.xy)/uBox.zw, 0., .9999)*vec2(fs)); bool ground = vWN.y > .9 && vWP.y < .03; IncidentLight ld; ld.visible = true;
+          for (int k = 0; k < 12; k++) {                                 // 這一格照得到的燈，最多 12 盞
+            int id = int(texelFetch(uIdx, c + ivec2(0, (k >> 2)*fs.y), 0)[k & 3]*255. + .5) - 1; if (id < 0) break;
+            vec4 A = texelFetch(uLamp, ivec2(id, 0), 0), B = texelFetch(uLamp, ivec2(id, 1), 0); float on = B.w < .5 ? uOn.x : B.w < 1.5 ? uOn.y : uOn.z; if (on < .002) continue;
+            vec3 L = A.xyz + B.xyz*clamp(dot(vWP - A.xyz, B.xyz)/max(dot(B.xyz, B.xyz), 1e-4), 0., 1.) - vWP; float d2 = dot(L, L), q = d2/(A.w*A.w); if (q >= 1.) continue; L /= sqrt(d2); float nl = dot(geometryNormal, (viewMatrix*vec4(L, 0.)).xyz); if (nl <= 0.) continue;
+            vec4 C = texelFetch(uLamp, ivec2(id, 2), 0), D = texelFetch(uLamp, ivec2(id, 3), 0);
+            vec2 t = clamp((lp - A.xz - B.xz*.5)/(2.*C.w) + .5, .004, .996), v = texture2D(uVis, (vec2(id % int(uAtlas), id/int(uAtlas)) + t)/uAtlas).rg;
+            ld.color = C.rgb*(on*(1. - q)*(1. - q)/(d2 + D.w)*(D.y + (L.y > 0. ? D.z*L.y : -D.x*L.y))*(ground ? v.g : v.r)); ld.direction = normalize((viewMatrix*vec4(L, 0.)).xyz);
+            vec3 E = ld.color*min(nl, 1.); reflectedLight.directDiffuse += E*BRDF_Lambert(material.diffuseColor); if (material.roughness < .56) reflectedLight.directSpecular += E*BRDF_GGX(ld.direction, geometryViewDir, geometryNormal, material); } }`)
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+        { vec4 f = texture2D(uField, (vWP.xz + vWN.xz*.17 - uBox.xy)/uBox.zw);
+          float up = abs(vWN.y);
+          float ao = mix(.60, 1., smoothstep(.25, .85, f.g));
+          float v = mix(.80, 1., smoothstep(-.05, .40, vWP.y)) * mix(.86, 1., smoothstep(0., .45, ${H.toFixed(3)} - vWP.y));
+          float under = vWN.y > .9 && vWP.y < .03 ? 1. - .62*texture2D(uShade, (vWP.xz - uShadeBox.xy)/uShadeBox.zw).r : 1.;
+          float k = ao * mix(v, 1., up) * under, b = dot(texture2D(uBounce, (vWP.xz + vWN.xz*.17 - uBox.xy)/uBox.zw).rgb, uOn)*2.;
+          vec3 bounce = uWarm * BRDF_Lambert(material.diffuseColor) * (b*k*(vWN.y < -.5 ? 1.35 : 1.));
+          reflectedLight.indirectDiffuse *= k * (uDay.x + uDay.y*(1. - exp(-3.6*f.r))); reflectedLight.indirectDiffuse += bounce; reflectedLight.indirectSpecular *= k*.8; }`);
+  };
+  return mat;
+}
+
+/* 程序化材質貼圖：地板紋理由程式繪製，沒有使用任何圖片 */
+function rng(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
+function shade(hex, k) { const n = parseInt(hex.slice(1), 16); return `rgb(${[n >> 16, n >> 8 & 255, n & 255].map(c => clamp(c * k, 0, 255) | 0).join()})`; }
+function texture(size, draw) {
+  const c = document.createElement('canvas'); c.width = c.height = size; draw(c.getContext('2d'), size);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); return t;
+}
+function planks(base, vary, seed, cols, joint = '60,46,34,.34') {
+  return texture(1024, (g, n) => {
+    const r = rng(seed), w = n / cols;
+    for (let i = 0; i < cols; i++) {
+      let y = -r() * n * .5; const first = y;
+      while (y < n) {
+        const len = Math.min(n * (.32 + r() * .3), first + n - y < n * .3 ? first + n - y : 1e9);
+        for (const oy of [0, n]) {
+          g.save(); g.beginPath(); g.rect(i * w, y + oy, w, len); g.clip();
+          g.fillStyle = shade(base, 1 - vary / 2 + vary * ((i * 7 + Math.round(y)) % 11) / 11); g.fillRect(i * w, y + oy, w, len);
+          const q = rng(1 + Math.abs(Math.round(i * 977 + (y - first) * 13)));
+          for (let k = 0; k < 26; k++) { g.fillStyle = `rgba(${q() < .5 ? '60,44,30' : '255,246,232'},${.02 + q() * .05})`; g.fillRect(i * w + q() * w, y + oy, 1 + q() * 2.5, len); }
+          g.fillStyle = `rgba(${joint})`; g.fillRect(i * w, y + oy, w, 1.5); g.restore();
+        }
+        y += len; if (y - first >= n - 1) break;
+      }
+      g.fillStyle = `rgba(${joint})`; g.fillRect(i * w, 0, 1.5, n);
+    }
+  });
+}
+function tiles(base, joint, seed) {
+  return texture(1024, (g, n) => {
+    const r = rng(seed), k = 2, w = n / k;
+    for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) { g.fillStyle = shade(base, .97 + r() * .06); g.fillRect(i * w, j * w, w, w); }
+    for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${r() < .5 ? '0,0,0' : '255,255,255'},${r() * .035})`; const s = 4 + r() * 40; g.beginPath(); g.ellipse(r() * n, r() * n, s, s * (.3 + r() * .5), r() * 3, 0, 7); g.fill(); }
+    g.fillStyle = joint; for (let i = 0; i < k; i++) { g.fillRect(i * w - 2, 0, 4, n); g.fillRect(0, i * w - 2, n, 4); } g.fillRect(n - 2, 0, 2, n); g.fillRect(0, n - 2, n, 2);
+  });
+}
+function herringbone(base, vary, seed) {                                // 人字拼：貼圖一個循環為 2 倍板長
+  return texture(1024, (g, n) => { const k = 6, w = n / (2 * k), len = k * w, r = rng(seed); g.fillStyle = base; g.fillRect(0, 0, n, n);
+    for (let j = 0; j < 2 * k; j++) for (const up of [0, 1]) { const tone = shade(base, 1 - vary / 2 + r() * vary), q = [...Array(16)].map(() => [r(), r(), r()]), x = up ? j * w + len : j * w, y = up ? j * w + w - len : j * w, a = up ? w : len, b = up ? len : w;
+      for (const ox of [-n, 0]) for (const oy of [-n, 0, n]) { g.save(); g.beginPath(); g.rect(x + ox, y + oy, a, b); g.clip(); g.fillStyle = tone; g.fillRect(x + ox, y + oy, a, b);
+        for (const [u, v, s] of q) { g.fillStyle = `rgba(${v < .55 ? '16,8,4' : '255,226,190'},${.02 + s * .06})`; up ? g.fillRect(x + ox + u * w, y + oy, 1 + v * 3, b) : g.fillRect(x + ox, y + oy + u * w, a, 1 + v * 3); }
+        g.strokeStyle = 'rgba(10,6,4,.55)'; g.lineWidth = 2.4; g.strokeRect(x + ox, y + oy, a, b); g.restore(); } } });
+}
+const FLOOR = {
+  wood: { size: [1.44, 2.88], map: planks('#cfa676', .10, 11, 11), rough: .55, flat: '#dcc3a0' },
+  deck: { size: [1.44, 2.88], map: planks('#94877a', .07, 29, 9), rough: .68, flat: '#ab9f92' },
+  tile: { size: [CONFIG.tile * 2, CONFIG.tile * 2], map: tiles('#c3c5c6', '#a2a5a7', 5), rough: .55, flat: '#d6d8d9' },
+  dark: { size: [CONFIG.tile * 2, CONFIG.tile * 2], map: tiles('#4a4d50', '#6a6d70', 8), rough: .50, flat: '#6b6f73' },
+};
+FLOOR.out = { ...FLOOR.tile };                                         // 陽台地磚不隨室內風格改變
+const std = (color, o = {}) => lit(new THREE.MeshStandardMaterial({ color, roughness: .9, metalness: 0, ...o }));
+const MAT = {
+  wall: std('#efece6', { shadowSide: THREE.DoubleSide }), outer: std('#efece6', { shadowSide: THREE.DoubleSide }), ceil: std('#f6f5f2'), leaf: std('#bda68b', { roughness: .6 }), jamb: std('#a08d78', { roughness: .65 }),
+  panel: std('#d9cfc1', { roughness: .7 }), metal: std('#43474a', { roughness: .5 }), main: std('#4b5054', { roughness: .5 }),
+  steel: std('#a3a6a7', { roughness: .4 }),
+  glass: new THREE.MeshStandardMaterial({ color: '#cfe0e6', roughness: .05, transparent: true, opacity: .16, depthWrite: false, side: THREE.DoubleSide }),
+};
+
+/* ───────── 6. 幾何 ───────── */
+class Geo {
+  constructor() { this.p = []; this.n = []; this.u = []; }
+  quad(a, b, c, d, n, uv = [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const flip = (u[1] * v[2] - u[2] * v[1]) * n[0] + (u[2] * v[0] - u[0] * v[2]) * n[1] + (u[0] * v[1] - u[1] * v[0]) * n[2] < 0;
+    const P = [a, b, c, d]; for (const i of flip ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3]) { this.p.push(...P[i]); this.n.push(...n); this.u.push(...uv[i]); }
+  }
+  box(x0, y0, z0, x1, y1, z1) {
+    this.quad([x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1], [-1, 0, 0]); this.quad([x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1], [1, 0, 0]);
+    this.quad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0]); this.quad([x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], [0, 1, 0]);
+    this.quad([x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [0, 0, -1]); this.quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1]);
+    return this;
+  }
+  mesh(mat, cast = true, receive = true) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2));
+    const m = new THREE.Mesh(g, mat); m.castShadow = cast; m.receiveShadow = receive; return m;
+  }
+}
+const lvl = c => LEVEL[PLAN.floors[floorOf[c]].level];
+
+const inner = new Geo(), outer = new Geo(), skin = (solid, open) => kind[solid] === 3 || isOut(open) || kind[open] === 3 ? outer : inner;   // 室內牆面與外牆、陽台分開，外牆不隨風格改變
+const ceil = new Geo(), roof = new Geo(), steps = new Geo(), floors = {};
+for (const k in FLOOR) floors[k] = new Geo();
+for (let j = 0; j < NY; j++) for (let i = 0; i <= NX; i++) {           // 朝左右的牆面
+  const A = i ? j * NX + i - 1 : -1, B = i < NX ? j * NX + i : -1, a = A < 0 ? 0 : mask[A], b = B < 0 ? 0 : mask[B], x = X(gx[i]), z0 = Z(gy[j]), z1 = Z(gy[j + 1]);
+  for (let k = 0; k < NB; k++) { const p = a >> k & 1, q = b >> k & 1; if (p !== q) (p ? skin(A, B) : skin(B, A)).quad([x, bands[k], z0], [x, bands[k], z1], [x, bands[k + 1], z1], [x, bands[k + 1], z0], [p ? 1 : -1, 0, 0]); }
+  if (A >= 0 && B >= 0 && floorOf[A] >= 0 && floorOf[B] >= 0 && lvl(A) !== lvl(B)) steps.quad([x, lvl(A), z0], [x, lvl(A), z1], [x, lvl(B), z1], [x, lvl(B), z0], [lvl(A) > lvl(B) ? 1 : -1, 0, 0]);
+}
+for (let j = 0; j <= NY; j++) for (let i = 0; i < NX; i++) {           // 朝上下的牆面
+  const A = j ? (j - 1) * NX + i : -1, B = j < NY ? j * NX + i : -1, a = A < 0 ? 0 : mask[A], b = B < 0 ? 0 : mask[B], z = Z(gy[j]), x0 = X(gx[i]), x1 = X(gx[i + 1]);
+  for (let k = 0; k < NB; k++) { const p = a >> k & 1, q = b >> k & 1; if (p !== q) (p ? skin(A, B) : skin(B, A)).quad([x0, bands[k], z], [x1, bands[k], z], [x1, bands[k + 1], z], [x0, bands[k + 1], z], [0, 0, p ? 1 : -1]); }
+  if (A >= 0 && B >= 0 && floorOf[A] >= 0 && floorOf[B] >= 0 && lvl(A) !== lvl(B)) steps.quad([x0, lvl(A), z], [x1, lvl(A), z], [x1, lvl(B), z], [x0, lvl(B), z], [0, 0, lvl(A) > lvl(B) ? 1 : -1]);
+}
+for (let c = 0; c < NX * NY; c++) {                                    // 水平面：窗台、門楣底、地板、天花
+  const i = c % NX, j = c / NX | 0, x0 = X(gx[i]), x1 = X(gx[i + 1]), z0 = Z(gy[j]), z1 = Z(gy[j + 1]), m = mask[c];
+  const flat = (geo, y, up, [s, t] = [1, 1]) => geo.quad([x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], [0, up, 0], [[x0 / s, -z0 / t], [x1 / s, -z0 / t], [x1 / s, -z1 / t], [x0 / s, -z1 / t]]);
+  for (let k = 0; k < NB; k++) if (m >> k & 1) { if (k < NB - 1 && !(m >> k + 1 & 1)) flat(skin(c, c), bands[k + 1], 1); if (k > 0 && !(m >> k - 1 & 1)) flat(skin(c, c), bands[k], -1); }
+  const f = floorOf[c];
+  if (f >= 0 && !(m & 1)) { const t = PLAN.floors[f]; flat(floors[t.level === 'out' ? 'out' : t.m], LEVEL[t.level], 1, FLOOR[t.m].size); if (t.level !== 'out' && !(m >> NB - 1 & 1)) flat(ceil, H, -1); }
+  if (m >> NB - 1 & 1 || (f >= 0 && !isOut(c))) flat(roof, H + .12, 1);
+}
+{ const roofed = c => c >= 0 && (mask[c] >> NB - 1 & 1 || (floorOf[c] >= 0 && !isOut(c)));                 // 天花與屋頂之間的側邊，避免低角度日光由縫隙漏入
+  for (let j = 0; j <= NY; j++) for (let i = 0; i <= NX; i++) { const at = (a, b) => a < 0 || b < 0 || a >= NX || b >= NY ? -1 : b * NX + a, c = roofed(at(i, j));
+    if (j < NY && c !== roofed(at(i - 1, j))) roof.quad([X(gx[i]), H - .001, Z(gy[j])], [X(gx[i]), H - .001, Z(gy[j + 1])], [X(gx[i]), H + .12, Z(gy[j + 1])], [X(gx[i]), H + .12, Z(gy[j])], [c ? -1 : 1, 0, 0]);
+    if (i < NX && c !== roofed(at(i, j - 1))) roof.quad([X(gx[i]), H - .001, Z(gy[j])], [X(gx[i + 1]), H - .001, Z(gy[j])], [X(gx[i + 1]), H + .12, Z(gy[j])], [X(gx[i]), H + .12, Z(gy[j])], [0, 0, c ? -1 : 1]); } }
+const building = new THREE.Group(); scene.add(building);
+building.add(inner.mesh(MAT.wall), outer.mesh(MAT.outer), steps.mesh(MAT.wall, false));
+const ceilingMesh = ceil.mesh(MAT.ceil), roofMesh = roof.mesh(std('#efece6', { shadowSide: THREE.DoubleSide })); building.add(ceilingMesh, roofMesh);
+for (const k in FLOOR) building.add(floors[k].mesh(FLOOR[k].mat = lit(new THREE.MeshStandardMaterial({ map: FLOOR[k].map, roughness: FLOOR[k].rough })), false));
+
+/* 碰撞體：b = 中心、半長、局部 x 軸方向 */
+const aabb = (x0, z0, x1, z1) => ({ cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, hx: (x1 - x0) / 2, hz: (z1 - z0) / 2, c: 1, s: 0 });
+const rectBody = r => aabb(X(r[0]), Z(r[1]), X(r[2]), Z(r[3]));
+const bodyMask = (() => { let m = 0; for (let k = 0; k < NB; k++) if (bands[k + 1] > 0.05 && bands[k] < CONFIG.eye + .12) m |= 1 << k; return m; })();
+const statics = [];
+{ const used = new Uint8Array(NX * NY), hard = c => (mask[c] & bodyMask) && !used[c];   // 合併相鄰實心格
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { if (!hard(j * NX + i)) continue;
+    let e = i; while (e + 1 < NX && hard(j * NX + e + 1)) e++; let f = j; grow: while (f + 1 < NY) { for (let q = i; q <= e; q++) if (!hard((f + 1) * NX + q)) break grow; f++; }
+    for (let q = j; q <= f; q++) for (let p = i; p <= e; p++) used[q * NX + p] = 1; statics.push(aabb(X(gx[i]), Z(gy[j]), X(gx[e + 1]), Z(gy[f + 1]))); } }
+
+/* 門片：局部原點在鉸鏈（或左端）底部，往 +x 延伸 */
+function leafGroup(w, h, style, handle) {
+  const g = new THREE.Group(), t = CONFIG.leaf / 2, y0 = .008;
+  if (style === 'glass') {
+    const f = CONFIG.frame, fr = new Geo(); fr.box(0, y0, -t, f, h, t).box(w - f, y0, -t, w, h, t).box(f, y0, -t, w - f, f + .02, t).box(f, h - f, -t, w - f, h, t);
+    g.add(fr.mesh(MAT.metal), new Geo().box(f, f + .02, -.004, w - f, h - f, .004).mesh(MAT.glass, false, false));
+  } else g.add(new Geo().box(0, y0, -t, w, h, t).mesh(style === 'main' ? MAT.main : style === 'panel' ? MAT.panel : MAT.leaf));
+  if (handle === 'lever') { const k = new Geo(); for (const s of [-1, 1]) { const z = s * t; k.box(w - .085, .97, Math.min(z, z + s * .012), w - .035, 1.03, Math.max(z, z + s * .012)); k.box(w - .068, .992, Math.min(z, z + s * .05), w - .052, 1.008, Math.max(z, z + s * .05)); k.box(w - .175, .990, Math.min(z + s * .036, z + s * .05), w - .052, 1.010, Math.max(z + s * .036, z + s * .05)); } g.add(k.mesh(MAT.steel)); }
+  if (handle === 'pull') { const k = new Geo(); for (const s of [-1, 1]) k.box(w / 2 - .012, .85, Math.min(s * t, s * (t + .006)), w / 2 + .012, 1.15, Math.max(s * t, s * (t + .006))); g.add(k.mesh(MAT.steel)); }
+  return g;
+}
+const doors = [], jambs = new Geo(), frames = new Geo(), panes = new Geo();
+const setBody = (b, x, z, dx, dz, w) => { b.cx = x + dx * w / 2; b.cz = z + dz * w / 2; b.hx = w / 2; b.hz = CONFIG.leaf / 2; b.c = dx; b.s = dz; return b; };
+function doorFrame(r, axis) {
+  const j = CONFIG.jamb, o = .008, h = CONFIG.doorHead, x0 = X(r[0]), z0 = Z(r[1]), x1 = X(r[2]), z1 = Z(r[3]);
+  if (axis === 'x') { jambs.box(x0, BASE, z0 - o, x0 + j, h, z1 + o).box(x1 - j, BASE, z0 - o, x1, h, z1 + o).box(x0 + j, h - j, z0 - o, x1 - j, h, z1 + o); statics.push(aabb(x0, z0 - o, x0 + j, z1 + o), aabb(x1 - j, z0 - o, x1, z1 + o)); }
+  else { jambs.box(x0 - o, BASE, z0, x1 + o, h, z0 + j).box(x0 - o, BASE, z1 - j, x1 + o, h, z1).box(x0 - o, h - j, z0 + j, x1 + o, h, z1 - j); statics.push(aabb(x0 - o, z0, x1 + o, z0 + j), aabb(x0 - o, z1 - j, x1 + o, z1)); }
+}
+for (const d of PLAN.swingDoors) {
+  doorFrame(d.r, d.axis);
+  const [x0, z0, x1, z1] = [X(d.r[0]), Z(d.r[1]), X(d.r[2]), Z(d.r[3])], alongX = d.axis === 'x', j = CONFIG.jamb, t = CONFIG.leaf / 2, sgn = d.hinge === 'min' ? 1 : -1;
+  const width = (alongX ? x1 - x0 : z1 - z0) - 2 * j - .006;
+  const along = d.hinge === 'min' ? (alongX ? x0 : z0) + j + .003 : (alongX ? x1 : z1) - j - .003;
+  const across = d.into > 0 ? (alongX ? z1 : x1) - t : (alongX ? z0 : x0) + t;
+  const hx = alongX ? along : across, hz = alongX ? across : along;
+  const g = leafGroup(width, CONFIG.doorHead - j - .005, d.glazed ? 'glass' : d.plain ? 'panel' : 'wood', 'lever'); g.position.set(hx, 0, hz); building.add(g);
+  const pose = (v, body) => { const a = v * CONFIG.swing * Math.PI / 180, u = Math.cos(a) * sgn, n = Math.sin(a) * d.into; return setBody(body, hx, hz, alongX ? u : n, alongX ? n : u, width); };
+  const door = { name: d.name, type: '平開', glazed: !!d.glazed, leaves: [g], t: 0, goal: 0, at: [(x0 + x1) / 2, (z0 + z1) / 2], width, bodies: [{}], pose: v => [pose(v, {})], apply() { const b = pose(this.t, this.bodies[0]); g.rotation.y = -Math.atan2(b.s, b.c); } };
+  door.apply(); doors.push(door);
+}
+for (const d of PLAN.slideDoors) {
+  const parts = d.leaves.map(l => {
+    const [x0, z0, x1, z1] = [X(l.r[0]), Z(l.r[1]), X(l.r[2]), Z(l.r[3])], alongX = x1 - x0 > z1 - z0, w = alongX ? x1 - x0 : z1 - z0;
+    const g = leafGroup(w, CONFIG.doorHead, d.glazed ? 'glass' : 'wood', d.glazed ? '' : 'pull'); g.rotation.y = alongX ? 0 : -Math.PI / 2; building.add(g);
+    return { g, w, alongX, x: alongX ? x0 : (x0 + x1) / 2, z: alongX ? (z0 + z1) / 2 : z0, mx: l.move[0] * S, mz: l.move[1] * S };
+  });
+  const pose = (p, v, b) => setBody(b, p.x + p.mx * v, p.z + p.mz * v, p.alongX ? 1 : 0, p.alongX ? 0 : 1, p.w);
+  const r = d.pass, door = { name: d.name, type: '推拉', glazed: !!d.glazed, leaves: parts.map(p => p.g), t: 0, goal: 0, at: [X((r[0] + r[2]) / 2), Z((r[1] + r[3]) / 2)], bodies: parts.map(() => ({})), pose: v => parts.map(p => pose(p, v, {})),
+    apply() { parts.forEach((p, i) => { pose(p, this.t, this.bodies[i]); p.g.position.set(p.x + p.mx * this.t, 0, p.z + p.mz * this.t); }); } };
+  door.apply(); doors.push(door);
+}
+{ // 客廳往上陽台：三片落地門窗，暫定左扇可推向中扇
+  const d = PLAN.balconyDoor, f = CONFIG.frame, x0 = X(d.r[0]), x1 = X(d.r[2]), zc = Z((d.r[1] + d.r[3]) / 2), h = CONFIG.windowHead, w = (x1 - x0 - 2 * f) / d.n, lap = .03;
+  frames.box(x0, 0, zc - .07, x0 + f, h, zc + .07).box(x1 - f, 0, zc - .07, x1, h, zc + .07).box(x0 + f, h - f, zc - .07, x1 - f, h, zc + .07);
+  statics.push(aabb(x0, zc - .07, x0 + f, zc + .07), aabb(x1 - f, zc - .07, x1, zc + .07));
+  const parts = [...Array(d.n)].map((_, i) => { const g = leafGroup(w + (i < d.n - 1 ? lap : 0), h - f, 'glass', ''); building.add(g); return { g, x: x0 + f + i * w, z: zc + (i === 0 ? .03 : i === 1 ? -.02 : -.02 - CONFIG.leaf - .005), w: w + (i < d.n - 1 ? lap : 0), m: i === 0 ? w : 0 }; });
+  const pose = (p, v, b) => setBody(b, p.x + p.m * v, p.z, 1, 0, p.w);
+  const door = { name: d.name, type: '推拉', glazed: true, leaves: parts.map(p => p.g), t: 0, goal: 0, at: [x0 + f + w / 2, zc], bodies: parts.map(() => ({})), pose: v => parts.map(p => pose(p, v, {})), apply() { parts.forEach((p, i) => { pose(p, this.t, this.bodies[i]); p.g.position.set(p.x + p.m * this.t, 0, p.z); }); } };
+  door.apply(); doors.push(door);
+}
+{ // 大門：導覽範圍邊界，固定關閉
+  const d = PLAN.mainDoor, j = CONFIG.jamb, z0 = Z(d.r[1]), z1 = Z(d.r[3]), a = Z(d.leaf[0]), b = Z(d.leaf[1]), x = X(d.r[0]) + .05, h = CONFIG.doorHead;
+  doorFrame(d.r, 'z');
+  const g = leafGroup(b - a, h - j, 'main', 'lever'); g.rotation.y = Math.PI / 2; g.position.set(x, 0, b); building.add(g);
+  building.add(new Geo().box(x - .015, 0, z0 + j, x + .015, h - j, a - .004).box(x - .015, 0, b + .004, x + .015, h - j, z1 - j).mesh(MAT.main));
+  statics.push(aabb(x - .03, z0, x + .03, z1));
+}
+for (const w of PLAN.windows) {                                          // 固定窗框、分割與玻璃
+  const [x0, z0, x1, z1] = [X(w.r[0]), Z(w.r[1]), X(w.r[2]), Z(w.r[3])], alongX = x1 - x0 > z1 - z0, a0 = alongX ? x0 : z0, a1 = alongX ? x1 : z1, m = alongX ? (z0 + z1) / 2 : (x0 + x1) / 2;
+  const lo = w.type === 'bath' ? CONFIG.bathSill : CONFIG.windowSill, hi = CONFIG.windowHead, f = CONFIG.frame, dp = .035;
+  const put = (geo, u0, y0, u1, y1, d) => alongX ? geo.box(u0, y0, m - d, u1, y1, m + d) : geo.box(m - d, y0, u0, m + d, y1, u1);
+  put(frames, a0, lo, a1, lo + f, dp); put(frames, a0, hi - f, a1, hi, dp); put(frames, a0, lo + f, a0 + f, hi - f, dp); put(frames, a1 - f, lo + f, a1, hi - f, dp);
+  for (let i = 1; i < w.n; i++) { const u = a0 + (a1 - a0) * i / w.n; put(frames, u - f * .6, lo + f, u + f * .6, hi - f, dp); }
+  put(panes, a0 + f, lo + f, a1 - f, hi - f, .004);
+}
+{ // 玄關隔屏玻璃、下陽台格柵
+  const [x0, z0, x1, z1] = [X(PLAN.screenGlass[0]), Z(PLAN.screenGlass[1]), X(PLAN.screenGlass[2]), Z(PLAN.screenGlass[3])], c = (x0 + x1) / 2;
+  panes.box(c - .005, .03, z0, c + .005, H - .03, z1); frames.box(x0, 0, z0, x1, .03, z1).box(x0, H - .03, z0, x1, H, z1); statics.push(aabb(x0, z0, x1, z1));
+  const r = PLAN.railing, bar = new Geo(), zc = Z((r[1] + r[3]) / 2); for (let p = r[0] + 9; p < r[2]; p += 12.8) bar.box(X(p) - .012, BASE, Z(r[1]) + .01, X(p) + .012, CONFIG.parapet, Z(r[3]) - .01);
+  bar.box(X(r[0]), CONFIG.parapet, zc - .035, X(r[2]), CONFIG.parapet + .04, zc + .035); building.add(bar.mesh(MAT.metal)); statics.push(rectBody(r));
+}
+building.add(jambs.mesh(MAT.jamb), frames.mesh(MAT.metal), panes.mesh(MAT.glass, false, false));
+
+/* ───────── 6b. 家具 ─────────
+   全部由程式幾何產生。尺寸用公尺（真實家具尺度），位置貼著平面圖上的牆線。
+   put(房間, 名稱, 牆線 x, 牆線 y, 正面朝向, 寬, 深, 高, 建構函式, 選項)
+   局部座標：背面在 z=0、正面朝 +z、x 以中心為 0。朝向 E 右、W 左、S 下、N 上（圖面方向）。      */
+const grainTex = base => texture(1024, (g, n) => {
+  const r = rng(77); g.fillStyle = base; g.fillRect(0, 0, n, n);
+  for (let i = 0; i < 420; i++) { const x = r() * n, w = .6 + r() * 3.5, a = 3 + r() * 9, f = 1 + (r() * 2 | 0), ph = r() * 6; g.strokeStyle = `rgba(${r() < .62 ? '74,48,26' : '255,240,216'},${.02 + r() * .06})`; g.lineWidth = w;
+    for (const o of [-n, 0, n]) { g.beginPath(); for (let y = 0; y <= n; y += 32) g.lineTo(x + o + Math.sin(y / n * Math.PI * 2 * f + ph) * a, y); g.stroke(); } }
+});
+const stoneTex = (base, vein, joint) => texture(1024, (g, n) => {
+  const r = rng(41); g.fillStyle = base; g.fillRect(0, 0, n, n);
+  const wrap = f => { for (const ox of [-n, 0, n]) for (const oy of [-n, 0, n]) { g.save(); g.translate(ox, oy); f(); g.restore(); } };
+  for (let i = 0; i < 60; i++) { const x = r() * n, y = r() * n, s = 60 + r() * 170, c = r() < .5 ? '255,255,255' : vein, a = .03 + r() * .05; wrap(() => { const q = g.createRadialGradient(x, y, 0, x, y, s); q.addColorStop(0, `rgba(${c},${a})`); q.addColorStop(1, `rgba(${c},0)`); g.fillStyle = q; g.fillRect(x - s, y - s, s * 2, s * 2); }); }
+  for (let i = 0; i < 15; i++) { let x = r() * n, y = r() * n, d = .6 + r() * .5; const pts = [[x, y]], big = i < 5; for (let k = 0; k < 26; k++) { d += (r() - .5) * .7; x += Math.cos(d) * (14 + r() * 26); y += Math.sin(d) * (14 + r() * 26); pts.push([x, y]); }
+    for (const [w, a] of big ? [[13, .06], [5, .13], [1.8, .34]] : [[3, .08], [1, .24]]) wrap(() => { g.strokeStyle = `rgba(${vein},${a})`; g.lineWidth = w; g.lineJoin = 'round'; g.beginPath(); pts.forEach(p => g.lineTo(p[0], p[1])); g.stroke(); }); }
+  if (joint) { g.fillStyle = joint; for (const v of [0, n / 2]) { g.fillRect(v - 2, 0, 4, n); g.fillRect(0, v - 2, n, 4); } g.fillRect(n - 2, 0, 2, n); g.fillRect(0, n - 2, n, 2); }
+});
+const weaveTex = texture(256, (g, n) => { const r = rng(9); g.fillStyle = '#f3f3f3'; g.fillRect(0, 0, n, n); for (let y = 0; y < n; y += 4) for (let x = 0; x < n; x += 4) { const v = ((x + y) / 4 % 2 ? 236 : 252) - r() * 26 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x, y, 4, 4); } });
+
+// 供金屬、石材、陶瓷反射用的簡單室內環境（同樣由程式繪製）
+const envMap = (() => { const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d'), k = g.createLinearGradient(0, 0, 0, 128); [[0, '#fbf7f0'], [.42, '#d9d2c7'], [.56, '#a99c8b'], [1, '#6f5f4e']].forEach(([p, q]) => k.addColorStop(p, q)); g.fillStyle = k; g.fillRect(0, 0, 256, 128); g.fillStyle = '#ffffff'; g.fillRect(20, 36, 46, 26); g.fillRect(150, 34, 60, 30);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Scene(); s.add(new THREE.Mesh(new THREE.SphereGeometry(5, 32, 16), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, toneMapped: false }))); const p = new THREE.PMREMGenerator(renderer), e = p.fromScene(s, .02).texture; p.dispose(); return e; })();
+
+const vc = (o, color = '#ffffff') => std(color, { vertexColors: true, ...o }), shiny = (o, i) => vc({ envMap, envMapIntensity: i, ...o });
+const FM = {                                                             // 材質 → [材質, 貼圖一個循環的公尺數]
+  paint: [vc({ roughness: .75 }), 1], oak: [vc({ map: grainTex('#d2ae84'), roughness: .55 }), 1.1], walnut: [vc({ map: grainTex('#97745a'), roughness: .5 }), 1.1],
+  fabric: [vc({ map: weaveTex, roughness: 1 }), .22], rug: [vc({ map: weaveTex, roughness: 1 }), .42],
+  stone: [shiny({ map: stoneTex('#ebe7e0', '128,112,94'), roughness: .24 }, .45), 2.6], dark: [shiny({ map: stoneTex('#4d4b49', '196,184,168'), roughness: .3 }, .4), 2.2],
+  ceramic: [shiny({ roughness: .14 }, .5), 1], steel: [shiny({ roughness: .3, metalness: .85 }, 1.1), 1], black: [shiny({ roughness: .38, metalness: .4 }, .6), 1],
+  screen: [shiny({ roughness: .1 }, .55), 1], glass: [MAT.glass, 1],
+  leaf: [vc({ roughness: .55, side: THREE.DoubleSide }), 1], glowC: [vc({ emissive: '#ffe9cf', emissiveIntensity: 0, roughness: .9 }), 1], glowT: [vc({ emissive: '#ffd6a3', emissiveIntensity: 0, roughness: .9 }), 1], glowK: [vc({ emissive: '#ffe0b8', emissiveIntensity: 0, roughness: .9 }), 1],   // 燈具發亮面：天花燈、檯燈、櫃內燈
+};
+const lamps = [], GLOW = [1.25, .95, 1.6];                                // 所有燈具；group：0 天花燈、1 檯燈、2 櫃內燈
+const BLACK = 'black:#3a3c3e', IRON = 'black:#3a3c3f', STEEL = 'steel:#d9dbdc', PLATE = 'steel:#d9dbdd',   // 前者隨風格變化（椅腳、燈架／龍頭），IRON 與 PLATE 為器材和家電
+  WHITE = 'ceramic:#f7f6f3';
+
+class Kit {                                                              // 收集所有家具三角形，依材質合併
+  constructor() { this.sets = {}; this.m = new THREE.Matrix4(); this.off = [0, 0]; this.r = rng(1234); this.roles = new Map(); this.style = -1; }
+  // 登記一盞燈：a→b 為發光線段（單點燈兩端相同）；beam＝往上、側面、往下的比例
+  light(group, a, b, power, range, beam, { soft = .05, r = .04 } = {}) { const p = v => new THREE.Vector3(...v).applyMatrix4(this.m); lamps.push({ group, a: p(a), b: p(b || a), power, range, beam, soft, r }); return this; }
+  target(mat) { let [k, c = '#ffffff'] = mat[0] === '#' ? ['paint', mat] : mat.split(':'); const swap = k.endsWith('~'); if (swap) k = k.slice(0, -1);
+    const role = k + ':' + c; if (!this.roles.has(role)) this.roles.set(role, this.roles.size);
+    return { g: this.sets[this.style < 0 ? k : k + '-' + this.style] ??= { p: [], n: [], u: [], c: [] }, q: FM[k][1], swap, col: this.roles.get(role), tex: !!FM[k][0].map }; }
+  // 三種風格各自的造型：同一件家具、同一個外框；只有目前風格的那一份會顯示
+  shapes(...list) { list.forEach((f, i) => { if (!f) return; const r = this.r; if (i !== 1) this.r = rng(500 + i); this.style = i; f(this); this.style = -1; this.r = r; }); return this; }
+  vert(t, P, N) {
+    const e = this.m.elements, [x, y, z] = P, [a, b, c] = N, ax = Math.abs(a), ay = Math.abs(b), az = Math.abs(c);
+    t.g.p.push(e[0] * x + e[4] * y + e[8] * z + e[12], e[1] * x + e[5] * y + e[9] * z + e[13], e[2] * x + e[6] * y + e[10] * z + e[14]);
+    t.g.n.push(e[0] * a + e[4] * b + e[8] * c, e[1] * a + e[5] * b + e[9] * c, e[2] * a + e[6] * b + e[10] * c); t.g.c.push(t.col);
+    let u = ay >= ax && ay >= az ? [x, z] : ax > az ? [z, y] : [x, y]; if (t.swap) u = [u[1], u[0]]; t.g.u.push(u[0] / t.q + this.off[0], u[1] / t.q + this.off[1]);
+  }
+  tri(t, A, B, C, na, nb, nc) {
+    const u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], v = [C[0] - A[0], C[1] - A[1], C[2] - A[2]], s = [na[0] + nb[0] + nc[0], na[1] + nb[1] + nc[1], na[2] + nb[2] + nc[2]];
+    const f = (u[1] * v[2] - u[2] * v[1]) * s[0] + (u[2] * v[0] - u[0] * v[2]) * s[1] + (u[0] * v[1] - u[1] * v[0]) * s[2] < 0;
+    this.vert(t, A, na); if (f) { this.vert(t, C, nc); this.vert(t, B, nb); } else { this.vert(t, B, nb); this.vert(t, C, nc); }
+  }
+  box(mat, x0, x1, y0, y1, z0, z1, r = .004) {                           // 圓角方塊；r 為圓角半徑
+    const t = this.target(mat); if (t.tex) this.off = [this.r(), this.r()];
+    const C = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2], h = [Math.abs(x1 - x0) / 2, Math.abs(y1 - y0) / 2, Math.abs(z1 - z0) / 2]; r = Math.min(r, ...h.map(v => v * .98));
+    const s = r < .012 ? 1 : r < .03 ? 2 : 3, grid = []; if (r > 0) { for (let i = 0; i <= s; i++) grid.push([-1, Math.tan((i / s - 1) * Math.PI / 4)]); for (let i = 0; i <= s; i++) grid.push([1, Math.tan(i / s * Math.PI / 4)]); } else grid.push([-1, 0], [1, 0]);
+    for (let a = 0; a < 3; a++) for (const sg of [-1, 1]) { const b = (a + 1) % 3, c = (a + 2) % 3;
+      const V = grid.map(gb => grid.map(gc => { const N = [0, 0, 0]; N[a] = sg; N[b] = gb[1]; N[c] = gc[1]; const l = Math.hypot(...N); N[0] /= l; N[1] /= l; N[2] /= l; const P = [...C]; P[a] += sg * (h[a] - r) + N[a] * r; P[b] += gb[0] * (h[b] - r) + N[b] * r; P[c] += gc[0] * (h[c] - r) + N[c] * r; return [P, N]; }));
+      for (let i = 0; i < grid.length - 1; i++) for (let j = 0; j < grid.length - 1; j++) { const p = V[i][j], q = V[i + 1][j], w = V[i + 1][j + 1], y = V[i][j + 1]; this.tri(t, p[0], q[0], w[0], p[1], q[1], w[1]); this.tri(t, p[0], w[0], y[0], p[1], w[1], y[1]); } }
+    return this;
+  }
+  cyl(mat, x, z, y0, y1, r0, r1 = r0, seg = 24) {
+    const t = this.target(mat); if (t.tex) this.off = [this.r(), this.r()]; const k = (r0 - r1) / (y1 - y0);
+    for (let i = 0; i < seg; i++) { const a = i / seg * Math.PI * 2, b = (i + 1) / seg * Math.PI * 2, A = [Math.cos(a), Math.sin(a)], B = [Math.cos(b), Math.sin(b)], P = (d, r, y) => [x + d[0] * r, y, z + d[1] * r], N = d => { const l = Math.hypot(1, k); return [d[0] / l, k / l, d[1] / l]; };
+      this.tri(t, P(A, r0, y0), P(B, r0, y0), P(B, r1, y1), N(A), N(B), N(B)); this.tri(t, P(A, r0, y0), P(B, r1, y1), P(A, r1, y1), N(A), N(B), N(A));
+      if (r1 > .002) this.tri(t, [x, y1, z], P(A, r1, y1), P(B, r1, y1), [0, 1, 0], [0, 1, 0], [0, 1, 0]); if (r0 > .002) this.tri(t, [x, y0, z], P(A, r0, y0), P(B, r0, y0), [0, -1, 0], [0, -1, 0], [0, -1, 0]); }
+    return this;
+  }
+  rod(mat, a, b, r, seg = 10) { const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), l = d.length(); return this.with(new THREE.Matrix4().compose(new THREE.Vector3(...a), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()), new THREE.Vector3(1, 1, 1)), k => k.cyl(mat, 0, 0, 0, l, r, r, seg)); }
+  add(mat, geo) { const t = this.target(mat), g = geo.index ? geo.toNonIndexed() : geo, p = g.attributes.position.array, n = g.attributes.normal.array; for (let i = 0; i < p.length; i += 3) this.vert(t, [p[i], p[i + 1], p[i + 2]], [n[i], n[i + 1], n[i + 2]]); return this; }
+  with(m, f) { const old = this.m; this.m = old.clone().multiply(m); f(this); this.m = old; return this; }
+  move(x, y, z, f, rx = 0, ry = 0, rz = 0) { return this.with(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)).setPosition(x, y, z), f); }
+  // 有內凹的盆體：外形與內孔皆為圓角矩形（浴缸、水槽、面盆）
+  basin(mat, w, d, y0, y1, wall, r, floor = .03, ro = Math.max(.004, r - wall * .4)) {
+    const rr = (P, hw, hd, q) => { P.moveTo(-hw + q, -hd); P.lineTo(hw - q, -hd); P.absarc(hw - q, -hd + q, q, -Math.PI / 2, 0); P.lineTo(hw, hd - q); P.absarc(hw - q, hd - q, q, 0, Math.PI / 2); P.lineTo(-hw + q, hd); P.absarc(-hw + q, hd - q, q, Math.PI / 2, Math.PI); P.lineTo(-hw, -hd + q); P.absarc(-hw + q, -hd + q, q, Math.PI, Math.PI * 1.5); return P; };
+    const s = rr(new THREE.Shape(), w / 2, d / 2, ro); s.holes.push(rr(new THREE.Path(), w / 2 - wall, d / 2 - wall, r));
+    this.with(new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(0, y0, 0), k => k.add(mat, new THREE.ExtrudeGeometry(s, { depth: y1 - y0, bevelEnabled: false, curveSegments: 8 })));
+    return this.box(mat, -w / 2 + wall * .5, w / 2 - wall * .5, y0, y0 + floor, -d / 2 + wall * .5, d / 2 - wall * .5, 0);
+  }
+}
+const kit = new Kit(), fittings = [], ANGLE = { S: 0, E: Math.PI / 2, N: Math.PI, W: -Math.PI / 2 };
+function put(room, name, px, py, dir, w, d, h, build, o = {}) {
+  const a = typeof dir === 'number' ? dir : ANGLE[dir], c = Math.cos(a), s = Math.sin(a), x = X(px), z = Z(py), cx = x + s * d / 2, cz = z + c * d / 2, cell = cellAt(PXX(cx), PXY(cz));
+  const y = cell >= 0 && floorOf[cell] >= 0 ? lvl(cell) : 0;
+  kit.m = new THREE.Matrix4().makeRotationY(a).setPosition(x, y, z); build(kit);
+  const body = o.round ? { cx, cz, hx: 0, hz: 0, c: 1, s: 0, r: w / 2 } : { cx, cz, hx: w / 2, hz: d / 2, c, s: -s };
+  const f = { room, name, w, d, h, body, solid: o.solid !== false, shade: o.shade ?? 1, hide: !!o.hide, showD: o.showD }; fittings.push(f); if (f.solid) statics.push(body);
+  return f;
+}
+
+/* 鏡子：平面反射。只在鏡面朝向鏡頭、且位於視野內時，從鏡像位置多畫一次 */
+const mirrors = [];
+function mirror(k, w, y0, y1, z) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, y1 - y0), new THREE.ShaderMaterial({ uniforms: { t: { value: null }, m: { value: new THREE.Matrix4() } },
+    vertexShader: 'uniform mat4 m; varying vec4 q; void main(){ q = m * vec4(position, 1.); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+    fragmentShader: 'uniform sampler2D t; varying vec4 q; void main(){ gl_FragColor = vec4(texture2DProj(t, q).rgb * vec3(.93, .95, .95), 1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' }));
+  m.matrixAutoUpdate = false; m.matrix.copy(k.m).multiply(new THREE.Matrix4().makeTranslation(0, (y0 + y1) / 2, z)); m.matrixWorld.copy(m.matrix); m.name = 'mirror'; building.add(m);
+  mirrors.push({ m, cam: new THREE.PerspectiveCamera(), rt: null, p: new THREE.Vector3().setFromMatrixPosition(m.matrix), n: new THREE.Vector3(0, 0, 1).transformDirection(m.matrix), box: new THREE.Box3().setFromObject(m) });
+}
+function drawMirrors() {
+  if (!mirrors.length) return; camera.updateMatrixWorld(); const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)), size = renderer.getDrawingBufferSize(new THREE.Vector2());
+  for (const q of mirrors) {
+    const d = new THREE.Vector3().subVectors(camera.position, q.p); if (d.dot(q.n) <= .01 || d.length() > 6 || !fr.intersectsBox(q.box)) continue;
+    const w = Math.max(2, size.x * .7 | 0), h = Math.max(2, size.y * .7 | 0); if (!q.rt) q.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 }); else if (q.rt.width !== w || q.rt.height !== h) q.rt.setSize(w, h);
+    const flip = v => v.sub(q.n.clone().multiplyScalar(2 * v.dot(q.n))), c = q.cam, dir = flip(new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion)), at = flip(d.clone()).add(q.p);
+    c.position.copy(at); c.up.copy(flip(new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion))); c.lookAt(at.clone().add(dir)); c.near = camera.near; c.far = camera.far; c.updateMatrixWorld(); c.projectionMatrix.copy(camera.projectionMatrix);
+    q.m.material.uniforms.m.value.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse).multiply(q.m.matrixWorld);
+    const pl = new THREE.Plane().setFromNormalAndCoplanarPoint(q.n, q.p).applyMatrix4(c.matrixWorldInverse), P = c.projectionMatrix.elements, cp = new THREE.Vector4(pl.normal.x, pl.normal.y, pl.normal.z, pl.constant);   // 近裁面貼齊鏡面，避免畫到牆後
+    const o = new THREE.Vector4((Math.sign(cp.x) + P[8]) / P[0], (Math.sign(cp.y) + P[9]) / P[5], -1, (1 + P[10]) / P[14]); cp.multiplyScalar(2 / cp.dot(o)); P[2] = cp.x; P[6] = cp.y; P[10] = cp.z + 1 - .003; P[14] = cp.w; c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
+    for (const k of mirrors) k.m.visible = false; renderer.setRenderTarget(q.rt); draw(c); renderer.setRenderTarget(null); for (const k of mirrors) k.m.visible = true;
+    q.m.material.uniforms.t.value = q.rt.texture;
+  }
+}
+
+/* —— 共用構件 —— */
+const legs = (k, mat, w, d, h, r = .014, inset = .04, z0 = 0) => { for (const x of [-1, 1]) for (const z of [z0 + inset, z0 + d - inset]) k.cyl(mat, x * (w / 2 - inset), z, 0, h, r * .75, r, 12); };
+const fronts = (k, mat, w, y0, y1, z, n, rows = 1, gap = .004) => { for (let i = 0; i < n; i++) for (let j = 0; j < rows; j++) { const a = -w / 2 + w * i / n, h = (y1 - y0) / rows; k.box(mat, a + gap / 2, a + w / n - gap / 2, y0 + h * j + gap / 2, y0 + h * (j + 1) - gap / 2, z - .018, z, .002); } };
+const cushion = (k, mat, x0, x1, y0, y1, z0, z1, r = .05) => k.box('fabric:' + mat, x0, x1, y0, y1, z0, z1, r);
+function leafBlade(k, col, L, W, droop) {                                // 單片葉：沿 +y 生長、向 +z 下垂
+  const t = k.target('leaf:' + col), n = 5, c = [], q = [];
+  for (let i = 0; i <= n; i++) { const u = i / n, a = u * droop; c.push([L * u * Math.cos(a * .6), L * u * Math.sin(a) * .8]); q.push(W * Math.sin(Math.PI * Math.pow(u, .8)) * .5 + (i ? 0 : .002)); }
+  for (let i = 0; i < n; i++) for (const s of [-1, 1]) { const A = [0, ...c[i]], B = [0, ...c[i + 1]], a = [s * q[i], c[i][0], c[i][1] + q[i] * .35], b = [s * q[i + 1], c[i + 1][0], c[i + 1][1] + q[i + 1] * .35], N = [s * -.3, .35, .88]; k.tri(t, A, B, b, N, N, N); k.tri(t, A, b, a, N, N, N); }
+}
+const GREENS = ['#5d7a4c', '#6b8a57', '#4d6a43', '#7a9463'];
+function plant(k, h, spread, seed, pot = '#d8d0c3', potR = .16, potH = .3) {
+  const r = rng(seed); k.cyl(pot, 0, 0, 0, potH, potR * .78, potR, 28).cyl('#4b3b2e', 0, 0, potH - .012, potH + .002, potR * .9, potR * .9, 24);
+  const stems = h > .9 ? 3 : 4; for (let s = 0; s < stems; s++) { const a = s / stems * 6.283 + r(), top = h * (.72 + r() * .2), lean = spread * .28, tip = [Math.cos(a) * lean, top, Math.sin(a) * lean]; k.rod('#7a6249', [Math.cos(a) * .02, potH, Math.sin(a) * .02], tip, h > .9 ? .011 : .004, 8);
+    const n = h > .9 ? 15 : 7; for (let i = 0; i < n; i++) { const u = .38 + .62 * i / (n - 1), y = potH + (top - potH) * u, yaw = i * 2.4 + a, size = spread * (.62 + r() * .3) * (1.1 - u * .35); k.move(tip[0] * u, y, tip[2] * u, q => q.move(0, 0, 0, z => leafBlade(z, GREENS[r() * 4 | 0], size, size * .46, .9 + r() * .5), .55 + (1 - u) * .7 + r() * .2), 0, yaw, 0); } }
+}
+function snake(k, h, seed, pot = '#c9b8a2', potR = .12, potH = .2) { const r = rng(seed); k.cyl(pot, 0, 0, 0, potH, potR * .85, potR, 26).cyl('#4b3b2e', 0, 0, potH - .012, potH + .002, potR * .9, potR * .9, 20); for (let i = 0; i < 11; i++) k.move(Math.cos(i * 2.4) * potR * .45, potH - .01, Math.sin(i * 2.4) * potR * .45, q => leafBlade(q, GREENS[i % 4], (h - potH) * (.62 + r() * .38), .055, .12), r() * .22, i * 2.4, 0); }
+const lamp = (k, h, base = '#d9cfc0') => k.cyl(base, 0, 0, 0, h * .5, h * .16, h * .11, 24).cyl(BLACK, 0, 0, h * .5, h * .6, .005, .005, 8).cyl('glowT:#fff1d8', 0, 0, h * .56, h, h * .3, h * .24, 28).light(1, [0, h * .8, 0], null, .95, 2.8, [.8, .45, 1], { soft: .10 });
+const faucet = (k, x, y, z, h = .24, reach = .16) => k.cyl(STEEL, x, z, y, y + h, .012, .012, 14).rod(STEEL, [x, y + h - .01, z], [x, y + h - .01, z + reach], .01).cyl(STEEL, x, z + reach, y + h - .045, y + h - .005, .01, .01, 12).box(STEEL, x + .02, x + .075, y + .05, y + .064, z - .007, z + .007, .004);
+function wardrobe(k, w, d, h, n, col) { k.box('oak', -w / 2, w / 2, .0, h, 0, d - .02, .003); k.box('#3b3835', -w / 2 + .02, w / 2 - .02, 0, .06, d - .06, d - .018, 0); fronts(k, col, w - .036, .065, h - .02, d, n); for (let i = 1; i < n; i += 2) k.box('#5d4a39', -w / 2 + .018 + (w - .036) * i / n - .011, -w / 2 + .018 + (w - .036) * i / n + .011, .75, 1.45, d - .006, d + .004, .002); }
+function bed(k, w, l, throwCol, headCol) {
+  k.box('oak', -w / 2 - .02, w / 2 + .02, .09, .25, .05, l, .012); k.box('#2e2b28', -w / 2 + .1, w / 2 - .1, 0, .09, .15, l - .12, 0);
+  const head = (n, gap, r) => q => { for (let i = 0; i < n; i++) cushion(q, headCol, -w / 2 - .04 + (w + .08) * i / n + gap, -w / 2 - .04 + (w + .08) * (i + 1) / n - gap, .12, 1.02, 0, .085, r); };
+  k.shapes(head(w > 1.4 ? 2 : 1, .002, .012), head(Math.round((w + .08) / .47), .003, .025), head(Math.round((w + .08) / .115), .001, .042));
+  cushion(k, '#f4f1ea', -w / 2, w / 2, .25, .47, .09, l - .02, .05); cushion(k, '#e9e2d6', -w / 2 - .03, w / 2 + .03, .30, .525, .62, l + .005, .05); cushion(k, '#f6f3ed', -w / 2 - .032, w / 2 + .032, .33, .535, .58, .80, .03); cushion(k, throwCol, -w / 2 - .036, w / 2 + .036, .29, .54, l - .62, l - .16, .03);
+  const c = w > 1.4 ? 2 : 1, pw = w > 1.4 ? w / 2 - .1 : w - .24; for (let i = 0; i < c; i++) { const x = c === 2 ? (i ? 1 : -1) * w / 4 : 0; k.move(x, .53, .27, q => cushion(q, '#faf8f3', -pw / 2, pw / 2, -.05, .1, -.17, .25, .07), -.42); k.move(x, .58, .38, q => cushion(q, i ? '#cbbda9' : throwCol, -.23, .23, -.04, .1, -.12, .22, .065), -.72); }
+}
+function chair(k, col) { legs(k, 'oak', .44, .44, .44, .018, .03, .03); cushion(k, col, -.23, .23, .43, .5, .02, .48, .03); for (const x of [-.2, .2]) k.rod('oak', [x, .42, .05], [x * .96, .84, .012], .013); k.move(0, .7, .035, q => cushion(q, col, -.22, .22, -.12, .13, -.022, .022, .022), -.09); }
+function shell(k, col) {                                                 // 環抱椅背：連續曲面，由背後往兩側扶手降低
+  const t = k.target('fabric:' + col), n = 28, wrap = 1.75, row = i => { const a = -wrap + 2 * wrap * i / n, u = clamp((Math.abs(a) - .35) / 1.3, 0, 1), top = .82 - .19 * u * u * (3 - 2 * u), S = Math.sin(a), C = -Math.cos(a), P = (r, y) => [S * r, y, .245 + C * r], N = (o, y) => [S * o, y, C * o];
+    return [[P(.222, .39), N(1, 0)], [P(.222, top - .022), N(1, .25)], [P(.212, top - .005), N(.6, .8)], [P(.198, top), N(0, 1)], [P(.184, top - .005), N(-.6, .8)], [P(.174, top - .022), N(-1, .25)], [P(.174, .39), N(-1, 0)]]; };
+  for (let i = 0; i < n; i++) { const A = row(i), B = row(i + 1); for (let j = 0; j < 6; j++) { const [a, b, c, d] = [A[j], B[j], B[j + 1], A[j + 1]]; k.tri(t, a[0], b[0], c[0], a[1], b[1], c[1]); k.tri(t, a[0], c[0], d[0], a[1], c[1], d[1]); } }
+  for (const i of [0, n]) { const e = row(i), a = i ? wrap : -wrap, m = Math.sign(a), N = [Math.cos(a) * m, 0, Math.sin(a) * m]; for (let j = 1; j < 6; j++) k.tri(t, e[0][0], e[j][0], e[j + 1][0], N, N, N); }
+}
+const chairs = (k, col) => k.shapes(                                     // 細金屬腳一體椅殼／木腳軟墊／環抱式絨布椅
+  q => { legs(q, BLACK, .44, .44, .44, .011, .03, .03); cushion(q, col, -.225, .225, .435, .475, .03, .48, .018); q.move(0, .645, .04, z => cushion(z, col, -.21, .21, -.19, .19, -.012, .012, .012), -.1); },
+  q => chair(q, col),
+  q => { legs(q, BLACK, .38, .38, .40, .012, .03, .06); cushion(q, col, -.215, .215, .39, .50, .05, .48, .045); shell(q, col);  });
+function rug(k, w, d, base, line) { k.box('rug:' + base, -w / 2, w / 2, 0, .012, 0, d, .004); if (line) for (const m of [.09, .14]) { k.box('rug:' + line, -w / 2 + m, w / 2 - m, .008, .0135, m, m + .018, 0).box('rug:' + line, -w / 2 + m, w / 2 - m, .008, .0135, d - m - .018, d - m, 0).box('rug:' + line, -w / 2 + m, -w / 2 + m + .018, .008, .0135, m, d - m, 0).box('rug:' + line, w / 2 - m - .018, w / 2 - m, .008, .0135, m, d - m, 0); } }
+function curtain(k, w, h, col) { const t = k.target('fabric:' + col), n = Math.round(w / .016), P = i => { const x = -w / 2 + w * i / n, a = i * .72; return [x, .045 + Math.sin(a) * .032, Math.cos(a) * .72]; }; for (let i = 0; i < n; i++) { const a = P(i), b = P(i + 1); for (const s of [1, -1]) { const N = p => { const l = Math.hypot(p[2], 1); return [-p[2] / l * s, 0, s / l]; }, q = p => p[1] + s * .001; k.tri(t, [a[0], .02, q(a)], [b[0], .02, q(b)], [b[0], h, q(b)], N(a), N(b), N(b)); k.tri(t, [a[0], .02, q(a)], [b[0], h, q(b)], [a[0], h, q(a)], N(a), N(b), N(a)); } } return k; }
+function books(k, x0, x1, y, z0, z1, seed, fill = .8) { const r = rng(seed), C = ['#8a7461', '#d8cdbb', '#5e6a5a', '#b98d63', '#3f4447', '#c9c4ba', '#8c4f38', '#a9a08f']; let x = x0; while (x < x0 + (x1 - x0) * fill) { const w = .018 + r() * .026, h = .17 + r() * .09; if (x + w > x1) break; k.box(C[r() * 8 | 0], x, x + w - .0015, y, y + h, z0, z1 - r() * .04, .002); x += w; } }
+function toilet(k) { const s = new THREE.Shape(); s.moveTo(-.18, 0); s.lineTo(-.18, .26); s.absellipse(0, .26, .18, .24, Math.PI, 0, true); s.lineTo(.18, 0); s.closePath();
+  const ex = (y0, y1, q, bevel = 0) => k.with(new THREE.Matrix4().makeRotationX(Math.PI / 2).setPosition(0, y1, .16).multiply(new THREE.Matrix4().makeScale(q, q, 1)), m => m.add(WHITE, new THREE.ExtrudeGeometry(s, { depth: y1 - y0, bevelEnabled: !!bevel, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2, curveSegments: 20 })));
+  ex(0, .36, .86); ex(.33, .385, .98, .006); ex(.40, .425, 1, .008); k.box(WHITE, -.18, .18, 0, .74, .002, .19, .025).box(STEEL, -.03, .03, .742, .748, .07, .13, .003); }
+const shower = (k, h = 2.05) => { k.rod(STEEL, [0, .95, .05], [0, h, .05], .011).rod(STEEL, [0, h, .05], [0, h, .36], .011).cyl(STEEL, 0, .36, h - .035, h - .015, .12, .12, 32).box(STEEL, -.13, .13, .98, 1.03, .012, .062, .012).cyl(STEEL, .1, .08, 1.45, 1.62, .018, .026, 14).rod(STEEL, [0, 1.5, .05], [.1, 1.5, .08], .008); };
+const screenGlass = (k, w, h = 2.0) => k.box('glass', -w / 2, w / 2, .02, h, .008, .016, 0).box(BLACK, -w / 2, w / 2, h, h + .02, 0, .024, .002).box(BLACK, -w / 2, w / 2, 0, .02, 0, .024, .002).box(BLACK, -w / 2, -w / 2 + .015, .02, h, 0, .024, .002).box(BLACK, w / 2 - .015, w / 2, .02, h, 0, .024, .002);
+function vanity(k, w, d, mirrorH = .85) { k.box('oak~', -w / 2, w / 2, .42, .80, 0, d - .02, .004); fronts(k, 'oak~', w, .42, .80, d, 2); k.box('stone', -w / 2 - .003, w / 2 + .003, .80, .835, 0, d + .005, .005).box('stone', -w / 2, w / 2, .835, .93, 0, .015, .002);
+  k.move(0, 0, d * .54, q => q.basin(WHITE, Math.min(.48, w * .7), .32, .836, .945, .014, .07, .02)); faucet(k, 0, .836, .055, .25, .13); k.box('#c9cfd0', -w / 2 + .03, w / 2 - .03, 1.08, 1.08 + mirrorH, .012, .018, .002); mirror(k, w - .07, 1.085, 1.075 + mirrorH, .0195); k.box('glowK:#fff6e6', -w / 2 + .012, w / 2 - .012, 1.062, 1.098 + mirrorH, .002, .010, 0).light(2, [-w / 2 + .1, 1.06, .1], [w / 2 - .1, 1.06, .1], .22, 1.5, [.3, .5, 1], { soft: .05 }); }
+
+/* —— 客廳 —— */
+put('客廳', '地毯', 905, 315, 'E', 2.30, 2.45, .012, k => rug(k, 2.30, 2.45, '#dccfbb', '#a8957c'), { solid: false, shade: 0 });
+put('客廳', '三人沙發', 867, 315, 'E', 2.36, .92, .80, k => k.shapes(k => {                     // 薄扶手直線款
+  const w = 2.36, d = .92, c = '#b8ab99', s2 = '#c1b5a4'; k.box(BLACK, -w / 2 + .07, w / 2 - .07, 0, .06, .08, d - .08, .004); cushion(k, c, -w / 2, w / 2, .06, .27, .01, d, .016); for (const s of [-1, 1]) cushion(k, c, s * (w / 2 - .10), s * w / 2, .24, .58, .01, d, .018); cushion(k, c, -w / 2 + .09, w / 2 - .09, .24, .70, .01, .19, .018);
+  for (const s of [-1, 1]) { cushion(k, s2, s * .003, s * (w / 2 - .104), .27, .44, .18, d + .01, .028); k.move(s * (w / 4 - .05), .60, .26, q => cushion(q, s2, -w / 4 + .06, w / 4 - .06, -.16, .19, -.065, .065, .04), -.14); }
+  k.move(-.86, .59, .40, q => cushion(q, '#6d7862', -.22, .22, -.17, .2, -.05, .05, .05), -.3, .14); k.move(.84, .58, .40, q => cushion(q, '#d9b48a', -.2, .2, -.16, .18, -.05, .05, .05), -.3, -.16);
+}, k => {                                                                // 圓角軟墊款
+  const w = 2.36, d = .92, c = '#b8ab99'; legs(k, BLACK, w, d, .11, .016, .1); cushion(k, c, -w / 2, w / 2, .10, .29, .01, d, .035); for (const s of [-1, 1]) cushion(k, c, s * (w / 2 - .17), s * w / 2, .12, .60, .01, d, .05); cushion(k, c, -w / 2 + .15, w / 2 - .15, .26, .70, .01, .22, .06);
+  const n = 3, iw = (w - .34) / n; for (let i = 0; i < n; i++) { const a = -w / 2 + .17 + iw * i; cushion(k, '#c1b5a4', a + .003, a + iw - .003, .28, .45, .2, d + .015, .05); k.move(a + iw / 2, .62, .29, q => cushion(q, '#c1b5a4', -iw / 2 + .006, iw / 2 - .006, -.18, .20, -.08, .08, .07), -.16); }
+  k.move(-.82, .60, .42, q => cushion(q, '#6d7862', -.22, .22, -.2, .2, -.055, .055, .055), -.3, .18); k.move(.80, .59, .42, q => cushion(q, '#d9b48a', -.2, .2, -.18, .18, -.05, .05, .05), -.3, -.2);
+}, k => {                                                                // 直條車縫絨布款，金屬底座
+  const w = 2.36, d = .92, c = '#b8ab99', s2 = '#c1b5a4', n = 17; k.box(BLACK, -w / 2 + .05, w / 2 - .05, 0, .07, .06, d - .05, .006); cushion(k, c, -w / 2, w / 2, .07, .30, .01, d, .04); for (const s of [-1, 1]) cushion(k, c, s * (w / 2 - .19), s * w / 2, .14, .63, .01, d, .075);
+  for (let i = 0; i < n; i++) { const a = -w / 2 + .18 + (w - .36) * i / n; cushion(k, c, a + .001, a + (w - .36) / n - .001, .26, .79, .01, .25, .055); } for (const s of [-1, 1]) cushion(k, s2, s * .003, s * (w / 2 - .195), .28, .455, .22, d + .015, .06);
+  k.move(-.74, .61, .36, q => cushion(q, '#d9b48a', -.22, .22, -.17, .2, -.055, .055, .055), -.32, .18); k.move(-.42, .59, .42, q => cushion(q, '#6d7862', -.18, .18, -.14, .16, -.05, .05, .05), -.36, .05); k.move(.74, .61, .36, q => cushion(q, '#d9b48a', -.22, .22, -.17, .2, -.055, .055, .055), -.32, -.18);
+}));
+put('客廳', '石面圓茶几', 992, 298, 'E', .76, .76, .34, k => k.move(0, 0, .38, q => q.cyl('stone', 0, 0, .315, .34, .38, .38, 48).shapes(z => z.cyl('#e5ddd0', 0, 0, 0, .315, .25, .25, 48), z => z.cyl(BLACK, 0, 0, .02, .315, .045, .045, 20).cyl(BLACK, 0, 0, 0, .02, .22, .22, 32), z => z.cyl(BLACK, 0, 0, 0, .15, .24, .07, 40).cyl(BLACK, 0, 0, .15, .315, .07, .24, 40)).box('#8a7461', -.16, .08, .34, .365, -.1, .06, .003).box('#d8cdbb', -.13, .07, .365, .385, -.08, .06, .003).cyl('#6d7862', .18, .1, .34, .43, .035, .045, 18)), { round: true, shade: .55 });
+put('客廳', '木邊几', 1005, 350, 'E', .50, .50, .42, k => k.move(0, 0, .25, q => { q.cyl('oak', 0, 0, .395, .42, .25, .25, 40); const feet = (mat, r) => z => { for (let i = 0; i < 3; i++) { const a = i * 2.094 + .4; z.rod(mat, [Math.cos(a) * .2, 0, Math.sin(a) * .2], [Math.cos(a) * .13, .4, Math.sin(a) * .13], r); } }; q.shapes(feet(BLACK, .009), feet('oak', .015), z => z.cyl(BLACK, 0, 0, 0, .015, .17, .17, 36).cyl(BLACK, 0, 0, .015, .395, .02, .02, 16)); }), { round: true, shade: .5 });
+put('客廳', '石材電視牆', 1148, 318, 'W', 2.30, .025, 2.80, k => { for (let i = 0; i < 2; i++) k.box('stone', -1.15 + 1.15 * i + .001, 1.15 * i - .001, 0, H - .002, .001, .025, .002); }, { solid: false, shade: 0 });
+put('客廳', '懸吊電視櫃', 1146.1, 318, 'W', 1.90, .38, .46, k => { k.box('walnut~', -.95, .95, .2, .44, 0, .36, .004); fronts(k, 'walnut~', 1.9, .2, .44, .38, 4); k.box('dark', -.955, .955, .44, .46, 0, .385, .003).box('#d8cdbb', -.8, -.62, .46, .485, .1, .26, .003).box('#5e6a5a', -.79, -.64, .485, .505, .11, .25, .003); k.move(.85, .46, .2, q => snake(q, .30, 5, '#e6ded1', .06, .09)); });
+put('客廳', '65 吋電視', 1146.1, 318, 'W', 1.45, .05, 1.58, k => k.box('screen:#101214', -.725, .725, .72, 1.55, .012, .045, .006).box('screen:#07090b', -.715, .715, .735, 1.54, .044, .047, 0), { solid: false, shade: 0 });
+put('客廳', '高收納櫃', 1148, 458, 'W', 1.10, .42, 2.40, k => { const w = 1.1, d = .42; k.box('#e5ddd0', -w / 2, w / 2, 0, 2.4, 0, .02, 0).box('#e5ddd0', -w / 2, w / 2, 0, .95, .02, d - .02, .002).box('#e5ddd0', -w / 2, w / 2, 1.45, 2.4, .02, d - .02, .002).box('#e5ddd0', -w / 2, -w / 2 + .02, .95, 1.45, .02, d - .02, 0).box('#e5ddd0', w / 2 - .02, w / 2, .95, 1.45, .02, d - .02, 0).box('oak', -w / 2 + .02, w / 2 - .02, .95, 1.45, .02, .03, 0).box('oak~', -w / 2 + .02, w / 2 - .02, .95, .965, .03, d - .02, 0); fronts(k, '#e5ddd0', w, .06, .95, d, 2); fronts(k, '#e5ddd0', w, 1.45, 2.4, d, 2); k.box('glowK:#fff1d8', -w / 2 + .05, w / 2 - .05, 1.443, 1.45, .33, .35, 0).light(2, [-w / 2 + .1, 1.42, .33], [w / 2 - .1, 1.42, .33], .24, 1.3, [0, .5, 1], { soft: .04 }); books(k, -.45, .1, .965, .06, .26, 21, .7); k.move(.33, .965, .2, q => q.cyl('#b98d63', 0, 0, 0, .2, .05, .075, 24)); });
+put('客廳', '落地燈', 886, 414, 'S', .28, .28, 1.62, k => k.move(0, 0, .14, q => q.cyl(BLACK, 0, 0, 0, .02, .14, .14, 32).cyl(BLACK, 0, 0, .02, 1.36, .009, .009, 12).cyl('glowT:#fff1d8', 0, 0, 1.3, 1.62, .17, .13, 32).light(1, [0, 1.46, 0], null, 2.6, 3.6, [.8, .4, 1], { soft: .12 })), { round: true, shade: .5 });
+put('客廳', '大型盆栽', 1128, 176, 'S', .36, .36, 1.70, k => k.move(0, 0, .18, q => plant(q, 1.7, .44, 31, '#e2dacd', .18, .34)), { round: true });
+put('客廳', '窗簾', 898, 166, 'S', .48, .08, 2.78, k => curtain(k, .48, 2.78, '#e9e2d5').box('#f2efe9', -.48 / 2 - .02, .48 / 2 + .02, 2.775, 2.80, .02, .075, 0), { solid: false, shade: 0 });
+put('客廳', '窗簾', 1129, 166, 'S', .36, .08, 2.78, k => curtain(k, .36, 2.78, '#e9e2d5').box('#f2efe9', -.36 / 2 - .02, .36 / 2 + .02, 2.775, 2.80, .02, .075, 0), { solid: false, shade: 0, hide: true });
+
+/* —— 書房 —— */
+put('書房', '雙人長書桌', 864.5, 308, 'W', 2.20, .62, .75, k => { const w = 2.2, d = .62; k.box('oak~', -w / 2, w / 2, .72, .75, 0, d, .005); for (const x of [-1, 1]) k.box(IRON, x * (w / 2 - .05) - .02, x * (w / 2 - .05) + .02, 0, .72, .05, .09, .003).box(IRON, x * (w / 2 - .05) - .02, x * (w / 2 - .05) + .02, 0, .72, d - .09, d - .05, .003).box(IRON, x * (w / 2 - .05) - .02, x * (w / 2 - .05) + .02, .68, .72, .05, d - .05, .003); k.box('#e5ddd0', -.2, .2, .52, .715, .08, d - .06, .004);
+  k.box('screen:#111315', -.86, -.26, .86, 1.21, .1, .125, .006).box(IRON, -.58, -.54, .75, .9, .08, .1, .002).box(IRON, -.68, -.44, .75, .76, .04, .22, .003).box('#d9d9d6', -.76, -.36, .75, .764, .34, .46, .004); k.box('#b9bbbc', .38, .72, .75, .762, .22, .46, .004); k.move(.55, .762, .22, q => q.box('#b9bbbc', -.17, .17, 0, .23, -.006, .004, .004).box('screen:#111315', -.16, .16, .012, .22, .004, .006, 0), -.25); k.move(.98, .75, .16, q => lamp(q, .4)); }, { shade: .6 });
+for (const [y, c] of [[268, '#4b5157'], [348, '#4b5157']]) put('書房', '書桌椅', 789, y, 'E', .54, .56, .84, k => { k.move(0, 0, .27, q => { for (let i = 0; i < 5; i++) { const a = i * 1.2566; q.rod(IRON, [0, .09, 0], [Math.cos(a) * .25, .05, Math.sin(a) * .25], .014).cyl('#2f3133', Math.cos(a) * .25, Math.sin(a) * .25, 0, .05, .022, .022, 10); } q.cyl(PLATE, 0, 0, .08, .43, .022, .022, 14); }); cushion(k, c, -.24, .24, .42, .50, .04, .53, .035); k.move(0, .7, .045, q => cushion(q, c, -.22, .22, -.17, .17, -.025, .03, .028), -.1); k.box(IRON, -.03, .03, .44, .62, .0, .025, .004); }, { hide: y > 300, shade: .5 });
+put('書房', '書櫃', 666, 359, 'E', 1.80, .33, 2.20, k => { const w = 1.8, d = .33, h = 2.2, n = 4, rows = [.02, .42, .80, 1.15, 1.50, 1.85]; k.box('oak', -w / 2, w / 2, 0, h, 0, .012, 0); for (let i = 0; i <= n; i++) { const x = -w / 2 + (w - .022) * i / n; k.box('oak', x, x + .022, 0, h, .01, d, .002); } for (const y of [...rows, h - .022]) k.box('oak~', -w / 2 + .01, w / 2 - .01, y, y + .022, .01, d - .003, .002); fronts(k, '#e5ddd0', w - .03, .044, .42, d, 4);
+  for (const y of [...rows.slice(2), h - .022]) k.box('glowK:#fff1d8', -w / 2 + .03, w / 2 - .03, y - .006, y, .285, .30, 0).light(2, [-w / 2 + .08, y - .03, .29], [w / 2 - .08, y - .03, .29], .13, .75, [0, .6, 1], { soft: .03, r: .02 });
+  for (let j = 1; j < rows.length; j++) for (let i = 0; i < n; i++) { const x0 = -w / 2 + (w - .022) * i / n + .03, x1 = -w / 2 + (w - .022) * (i + 1) / n - .008, y = rows[j] + .022, q = (i * 3 + j * 5) % 7; if (q === 2) k.move((x0 + x1) / 2, y, .17, m => m.cyl('#d9b48a', 0, 0, 0, .15, .04, .07, 24)); else if (q === 5) k.move((x0 + x1) / 2, y, .17, m => snake(m, .29, 8 + i, '#e6ded1', .055, .09)); else books(k, x0, x1, y, .04, .25, 100 + i * 9 + j, .55 + q * .06); } });
+put('書房', '琴葉榕盆栽', 690, 240, 'S', .30, .30, 1.35, k => k.move(0, 0, .15, q => plant(q, 1.35, .34, 47, '#8f8375', .15, .28)), { round: true });
+
+/* —— 餐廳 —— */
+put('餐廳', '四人石面餐桌', 796.4, 588, 'E', 1.50, .80, .75, k => { k.box('stone', -.75, .75, .725, .75, 0, .8, .008).box('oak~', -.70, .70, .69, .725, .05, .75, .004); k.shapes(q => { for (const x of [-1, 1]) q.box('#e5ddd0', x * .605 - .02, x * .605 + .02, 0, .69, .20, .60, .006); }, q => { for (const x of [-1, 1]) q.box('oak', x * .56 - .035, x * .56 + .035, .02, .69, .22, .58, .02).box('oak', x * .56 - .04, x * .56 + .04, 0, .03, .12, .68, .01); }, q => { for (const x of [-.42, .42]) q.cyl(BLACK, x, .4, 0, .02, .19, .19, 40).cyl('oak', x, .4, .02, .66, .12, .12, 40).cyl(BLACK, x, .4, .66, .69, .14, .14, 40); }); k.move(0, .75, .4, q => { q.cyl('#cfc4b3', 0, 0, 0, .19, .045, .06, 28); for (let i = 0; i < 7; i++) q.move(0, .17, 0, m => leafBlade(m, GREENS[i % 4], .24 + (i % 3) * .04, .07, .5), .35, i * .9, 0); }); }, { shade: .6 });
+for (const [x, dir] of [[771, 'E'], [881.6, 'W']]) for (const y of [562, 614]) put('餐廳', '餐椅', x, y, dir, .47, .50, .84, k => chairs(k, '#a89b88'), { hide: !(x === 771 && y === 562), shade: .4 });
+put('餐廳', '線型吊燈', 796.4, 588, 'E', 1.20, .80, 2.80, k => k.shapes(...[0, 0].map(() => q => q.box(BLACK, -.6, .6, 1.62, 1.66, .375, .425, .006).box('glowC:#fff1d8', -.585, .585, 1.608, 1.62, .382, .418, .002)), q => { q.box(BLACK, -.6, .6, 1.645, 1.66, .385, .415, .003); for (let i = 0; i < 5; i++) q.cyl(BLACK, -.52 + .26 * i, .4, 1.585, 1.645, .024, .024, 20).cyl('glowC:#fff1d8', -.52 + .26 * i, .4, 1.41, 1.585, .021, .021, 20); }).light(0, [-.5, 1.6, .4], [.5, 1.6, .4], 3.4, 3.8, [.06, .22, 1], { soft: .35, r: .03 }).rod(BLACK, [-.45, 1.66, .4], [-.45, H, .4], .003, 6).rod(BLACK, [.45, 1.66, .4], [.45, H, .4], .003, 6).box(BLACK, -.5, .5, H - .025, H, .37, .43, .003), { solid: false, shade: 0, showD: .05 });
+put('餐廳', '餐邊櫃（石材檯面）', 656.7, 574.5, 'E', 1.76, .54, 2.40, k => { const w = 1.76, d = .54; k.box('#3b3835', -w / 2 + .01, w / 2 - .01, 0, .07, 0, d - .05, 0).box('oak', -w / 2, w / 2, .07, .865, 0, d - .02, .002); fronts(k, 'oak', w, .07, .865, d - .002, 4); k.box('stone', -w / 2, w / 2, .865, .90, 0, d, .005).box('stone', -w / 2, w / 2, .90, 1.5, 0, .012, 0); k.box('#e5ddd0', -w / 2, w / 2, 1.5, 2.4, 0, .33, .002); fronts(k, '#e5ddd0', w, 1.5, 2.4, .35, 4); k.box('glowK:#fff1d8', -w / 2 + .05, w / 2 - .05, 1.494, 1.5, .26, .28, 0).light(2, [-w / 2 + .1, 1.47, .25], [w / 2 - .1, 1.47, .25], .5, 1.9, [0, .4, 1]);
+  k.box(IRON, -.62, -.36, .9, 1.24, .12, .42, .015).box(PLATE, -.6, -.38, .9, .93, .3, .46, .006).box('screen:#111315', -.59, -.39, 1.1, 1.2, .418, .423, 0); k.move(.05, .9, .26, q => q.cyl(PLATE, 0, 0, 0, .2, .08, .06, 24).rod(IRON, [.07, .16, 0], [.13, .05, 0], .008)); k.move(.5, .9, .24, q => q.cyl('#8a7461', 0, 0, 0, .14, .06, .06, 24).cyl('oak', 0, 0, .14, .155, .062, .062, 24).cyl('#d8cdbb', .15, 0, 0, .11, .05, .05, 24)); });
+put('餐廳', '嵌入式冰箱', 656.7, 668.5, 'E', .75, .54, 2.40, k => { const w = .75, d = .54; k.box('#e5ddd0', -w / 2, w / 2, 0, 2.4, 0, d - .025, .002); fronts(k, '#e5ddd0', w, 2.03, 2.4, d, 2); k.box(PLATE, -w / 2 + .012, -.002, .75, 2.02, d - .03, d, .005).box(PLATE, .002, w / 2 - .012, .75, 2.02, d - .03, d, .005).box(PLATE, -w / 2 + .012, w / 2 - .012, .40, .745, d - .03, d, .005).box(PLATE, -w / 2 + .012, w / 2 - .012, .05, .395, d - .03, d, .005); });
+put('餐廳', '角落盆栽', 899.5, 702, 'S', .32, .32, 1.45, k => k.move(0, 0, .16, q => plant(q, 1.45, .36, 63, '#c9b8a2', .16, .3)), { round: true });
+
+/* —— 廚房 —— */
+put('廚房', '一字型廚櫃（石材檯面）', 762.2, 882, 'N', 2.88, .60, .90, k => { const w = 2.88, d = .6, sx = -.90, sw = .72, sd = .42, zc = .30, a = sx - sw / 2, b = sx + sw / 2, y0 = .865, y1 = .90; k.box('#3b3835', -w / 2, w / 2, 0, .08, 0, d - .06, 0).box('oak', -w / 2, w / 2, .08, .66, 0, d - .04, .002).box('oak', -w / 2, a, .66, y0, 0, d - .04, .002).box('oak', b, w / 2, .66, y0, 0, d - .04, .002); fronts(k, 'oak', w, .08, .845, d - .02, 5);
+  k.box('stone', -w / 2, a, y0, y1, 0, d, .004).box('stone', b, w / 2, y0, y1, 0, d, .004).box('stone', a, b, y0, y1, 0, zc - sd / 2, 0).box('stone', a, b, y0, y1, zc + sd / 2, d, .003); k.move(sx, 0, zc, q => q.basin(PLATE, sw, sd, .68, .897, .012, .04, .012).cyl(BLACK, 0, 0, .692, .695, .04, .04, 20)); faucet(k, sx, .9, .055, .34, .2);
+  k.box('stone', -w / 2, w / 2, .90, 1.5, 0, .012, 0); const gx0 = .60; k.box('screen:#15171a', gx0 - .375, gx0 + .375, .90, .908, .06, .54, .003); for (const [x, z, r] of [[-.2, .2, .085], [.2, .2, .085], [-.2, .42, .07], [.2, .42, .07]]) k.cyl('#5a5d60', gx0 + x, z, .908, .9095, r, r, 32).cyl('screen:#15171a', gx0 + x, z, .909, .910, r - .006, r - .006, 32);
+  k.move(-.2, .9, .16, q => q.box('oak', -.16, .16, 0, .24, 0, .02, .006)); k.move(1.2, .9, .2, q => q.cyl('#d8cdbb', 0, 0, 0, .15, .06, .06, 24).rod('oak', [.02, .05, 0], [.06, .28, .01], .007).rod('oak', [-.02, .05, .01], [-.05, .27, .02], .007)); });
+put('廚房', '吊櫃與排油煙機', 762.2, 882, 'N', 2.88, .35, 2.40, k => { const g = .60, w = 2.88; const cab = (a, b, n) => k.move((a + b) / 2, 0, 0, q => { q.box('#e5ddd0', -(b - a) / 2, (b - a) / 2, 1.5, 2.4, 0, .33, .002); fronts(q, '#e5ddd0', b - a, 1.5, 2.4, .35, n); q.box('glowK:#fff1d8', -(b - a) / 2 + .04, (b - a) / 2 - .04, 1.494, 1.5, .27, .29, 0).light(2, [-(b - a) / 2 + .06, 1.47, .25], [(b - a) / 2 - .06, 1.47, .25], .5, 1.9, [0, .4, 1]); }); cab(-w / 2, g - .38, 3); cab(g + .38, w / 2, 1); k.box('stone', g - .378, g + .378, 1.5, 1.7, 0, .012, 0).box(PLATE, g - .375, g + .375, 1.62, 1.68, .012, .46, .006).box(IRON, g - .33, g + .33, 1.615, 1.62, .05, .42, 0).box(PLATE, g - .16, g + .16, 1.68, 2.4, 0, .28, .004); }, { solid: false, shade: 0 });
+put('廚房', '電器高櫃（烤箱、微波爐）', 655, 734.6, 'E', .57, .56, 2.25, k => { const w = .57, d = .56; k.box('oak', -w / 2, w / 2, 0, 2.25, 0, d - .02, .002); fronts(k, 'oak', w, .08, .62, d, 1); fronts(k, 'oak', w, 1.62, 2.24, d, 1); for (const [a, b] of [[.63, 1.2], [1.21, 1.61]]) k.box('screen:#17191c', -w / 2 + .008, w / 2 - .008, a, b, d - .03, d - .002, .004).box(PLATE, -w / 2 + .05, w / 2 - .05, b - .1, b - .085, d, d + .02, .004); });
+
+/* —— 玄關、儲藏室 —— */
+put('玄關', '鞋櫃', 993.2, 728.5, 'N', 1.78, .35, 2.40, k => { const w = 1.78, d = .35; k.box('#e5ddd0', -w / 2, w / 2, 0, 2.4, 0, .015, 0).box('oak', -w / 2, w / 2, .15, .95, .015, d - .02, .002).box('#e5ddd0', -w / 2, w / 2, 1.35, 2.4, .015, d - .02, .002).box('oak', -w / 2 + .02, w / 2 - .02, .95, 1.35, .014, .02, 0).box('stone', -w / 2, w / 2, .95, .97, .02, d, .003).box('#e5ddd0', -w / 2, -w / 2 + .02, .95, 1.35, .015, d - .02, 0).box('#e5ddd0', w / 2 - .02, w / 2, .95, 1.35, .015, d - .02, 0); fronts(k, 'oak', w, .15, .95, d, 4); fronts(k, '#e5ddd0', w, 1.35, 2.4, d, 4); k.box('glowK:#fff1d8', -w / 2 + .05, w / 2 - .05, 1.343, 1.35, .05, .07, 0).light(2, [-w / 2 + .1, 1.32, .16], [w / 2 - .1, 1.32, .16], .26, 1.4, [0, .45, 1], { soft: .04 }); k.move(.6, .97, .17, q => snake(q, .33, 17, '#d8cdbb', .06, .1)).move(-.55, .97, .17, q => q.cyl('#8f8375', 0, 0, 0, .03, .11, .13, 28)); });
+put('玄關', '穿鞋椅', 926.5, 636, 'E', 1.10, .32, .45, k => { k.box('oak~', -.55, .55, .36, .40, 0, .32, .006); for (const x of [-.5, .5]) k.box('oak', x - .02, x + .02, 0, .36, .02, .30, .004); k.box('oak~', -.48, .48, .13, .15, .03, .29, .003); cushion(k, '#a89b88', -.54, .54, .40, .45, .005, .315, .022); for (const x of [-.3, -.18]) k.box('#4b5157', x, x + .09, .15, .2, .05, .28, .02); }, { shade: .6 });
+put('玄關', '腳踏墊', 1052, 643, 'W', .90, .60, .012, k => rug(k, .9, .6, '#8b8175'), { solid: false, shade: 0 });
+put('儲藏室', '層架', 1148, 536.2, 'W', .76, .33, 2.00, k => { const w = .76, d = .33; for (const x of [-1, 1]) for (const z of [.012, d - .012]) k.box(IRON, x * (w / 2 - .012) - .012, x * (w / 2 - .012) + .012, 0, 2, z - .012, z + .012, .002); for (const y of [.12, .58, 1.04, 1.5, 1.94]) k.box('oak~', -w / 2 + .01, w / 2 - .01, y, y + .022, .005, d - .005, .002); for (const [x, y, c] of [[-.18, .142, '#cdbfa9'], [.18, .142, '#b7a78f'], [-.17, .602, '#e0d7c8'], [.18, .602, '#cdbfa9'], [0, 1.062, '#b7a78f'], [-.17, 1.522, '#e0d7c8']]) k.box('fabric:' + c, x - .15, x + .15, y, y + .26, .03, .29, .015); });
+
+/* —— 主臥 —— */
+put('主臥', '地毯', 398, 325, 'W', 2.70, 1.72, .012, k => rug(k, 2.7, 1.72, '#d9cdbc', '#b3a289'), { solid: false, shade: 0 });
+put('主臥', '雙人床 180', 444, 325, 'W', 1.88, 2.10, 1.02, k => bed(k, 1.8, 2.1, '#66715c', '#a99a86'));
+put('主臥', '床頭壁板（只用於深色奢華）', 444, 325, 'W', 2.66, .025, 2.80, k => k.shapes(null, null, q => { const n = 38, w = 2.62 / n; q.box('walnut', -1.31, 1.31, 0, H - .002, .001, .010, 0); for (let i = 0; i < n; i++) q.box('walnut', -1.31 + w * i + .009, -1.31 + w * (i + 1) - .009, 0, H - .002, .010, .024, .005); for (const x of [-1, 1]) q.box(BLACK, x * 1.32 - .01, x * 1.32 + .01, 0, H - .002, .001, .025, .001); }), { solid: false, shade: 0 });
+for (const y of [240.5, 409.5]) put('主臥', '床頭櫃', 444, y, 'W', .38, .38, .46, k => { k.box('walnut~', -.19, .19, .16, .46, 0, .36, .006); fronts(k, 'walnut~', .38, .16, .45, .378, 1, 2); legs(k, BLACK, .38, .38, .16, .01, .03); k.move(0, .46, .18, q => lamp(q, .38)); }, { hide: y > 300, shade: .7 });
+put('主臥', '衣櫃', 186.5, 275, 'E', 2.86, .58, 2.40, k => wardrobe(k, 2.86, .58, 2.4, 6, '#e5ddd0'));
+put('主臥', '斗櫃', 186.5, 470.3, 'E', .76, .45, .85, k => { k.box('walnut~', -.38, .38, .08, .83, 0, .43, .004); fronts(k, 'walnut~', .76, .08, .83, .45, 1, 4); k.box('stone', -.383, .383, .83, .85, 0, .455, .003).box('#2e2b28', -.34, .34, 0, .08, .03, .38, 0); k.move(.2, .85, .22, q => plant(q, .5, .2, 71, '#d8d0c3', .075, .13)); k.move(-.18, .85, .2, q => q.cyl('#d9b48a', 0, 0, 0, .1, .05, .04, 24)); });
+put('主臥', '窗簾', 246, 137, 'S', .44, .08, 2.78, k => curtain(k, .44, 2.78, '#ddd3c4').box('#f2efe9', -.44 / 2 - .02, .44 / 2 + .02, 2.775, 2.80, .02, .075, 0), { solid: false, shade: 0 });
+put('主臥', '窗簾', 415, 137, 'S', .66, .08, 2.78, k => curtain(k, .66, 2.78, '#ddd3c4').box('#f2efe9', -.66 / 2 - .02, .66 / 2 + .02, 2.775, 2.80, .02, .075, 0), { solid: false, shade: 0, hide: true });
+
+/* —— 主浴 —— */
+put('主浴', '嵌牆浴缸', 119.75, 224, 'S', 1.60, .78, .56, k => { k.move(0, 0, .39, q => q.basin(WHITE, 1.6, .78, .0, .56, .075, .17, .14, .015)); k.move(-.8, 0, .39, q => { q.box(STEEL, .002, .012, .68, .74, -.09, .09, .004).rod(STEEL, [.01, .71, 0], [.17, .71, 0], .013); }).cyl(STEEL, -.35, .39, .141, .144, .03, .03, 20); });
+put('主浴', '淋浴花灑', 179.5, 325, 'W', .30, .06, 2.05, k => shower(k), { solid: false, shade: 0 });
+put('主浴', '淋浴玻璃隔屏', 151.7, 366.5, 'S', .74, .024, 2.02, k => screenGlass(k, .74), { shade: 0 });
+put('主浴', '浴櫃（石材檯面）', 60, 436.5, 'E', 1.08, .46, .95, k => vanity(k, 1.08, .46));
+put('主浴', '馬桶', 143, 502, 'N', .38, .66, .75, k => toilet(k));
+
+/* —— 公共浴室 —— */
+put('公共浴室', '浴櫃（石材檯面）', 650, 535.5, 'W', .70, .45, .95, k => vanity(k, .7, .45));
+put('公共浴室', '馬桶', 650, 591, 'W', .38, .66, .75, k => toilet(k));
+put('公共浴室', '淋浴玻璃隔屏', 599.6, 626, 'S', .48, .024, 2.02, k => screenGlass(k, .48), { shade: 0 });
+put('公共浴室', '淋浴花灑', 617.5, 665, 'W', .30, .06, 2.05, k => shower(k), { solid: false, shade: 0 });
+
+/* —— 小孩房 —— */
+put('小孩房', '圓形地毯', 355, 512, 'S', 1.20, 1.20, .012, k => k.move(0, 0, .6, q => q.cyl('rug:#c9d0bd', 0, 0, 0, .012, .6, .6, 56).cyl('rug:#dfe3d6', 0, 0, .008, .0135, .44, .44, 48)), { solid: false, shade: 0 });
+put('小孩房', '單人床 120', 245, 652, 'E', 1.26, 2.05, 1.02, k => bed(k, 1.18, 2.05, '#8fa08a', '#c4b29a'));
+put('小孩房', '衣櫃', 526.5, 641.5, 'W', 1.56, .55, 2.30, k => wardrobe(k, 1.56, .55, 2.3, 4, '#e9e3d8'));
+put('小孩房', '書桌', 445.5, 700, 'N', 1.00, .55, .74, k => { k.box('oak~', -.5, .5, .71, .74, 0, .55, .006); k.box('#e9e3d8', .14, .49, .38, .71, .02, .52, .004); legs(k, 'oak', 1, .55, .71, .02, .04); k.move(-.34, .74, .14, q => lamp(q, .36, '#8fa08a')); books(k, .16, .42, .74, .03, .2, 55, .8); k.box('oak~', -.5, .5, 1.3, 1.322, 0, .2, .003); books(k, -.42, .1, 1.322, .01, .17, 58, .8); k.move(.32, 1.322, .1, q => snake(q, .24, 3, '#d9b48a', .05, .08)); }, { shade: .6 });
+put('小孩房', '書桌椅', 432, 634.5, 'S', .47, .50, .84, k => chairs(k, '#8fa08a'), { shade: .4 });
+put('小孩房', '矮書櫃', 300, 508, 'S', 1.10, .30, .80, k => { const w = 1.1, d = .3; k.box('oak~', -w / 2, w / 2, .78, .8, 0, d, .003).box('oak~', -w / 2, w / 2, .04, .06, 0, d, .003).box('oak~', -w / 2, w / 2, .41, .43, 0, d, .003).box('oak', -w / 2, w / 2, 0, .8, 0, .01, 0); for (let i = 0; i <= 3; i++) { const x = -w / 2 + (w - .02) * i / 3; k.box('oak', x, x + .02, 0, .8, 0, d, .002); } books(k, -.52, -.2, .06, .03, .24, 61, .9); books(k, .19, .5, .43, .03, .24, 62, .8); for (const [x, y, c] of [[0, .06, '#c9b79c'], [.36, .06, '#a9b59f'], [-.36, .43, '#d9c3a0']]) k.box('fabric:' + c, x - .15, x + .15, y, y + .27, .03, .27, .02); k.move(0, .43, .15, q => q.cyl('#d9b48a', 0, 0, 0, .12, .06, .06, 24)); });
+
+/* —— 健身房 —— */
+put('健身房', '橡膠地墊', 474, 326, 'E', 2.40, 1.62, .012, k => { for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) k.box('#5b5c5d', -1.2 + .6 * i + .001, -.6 + .6 * i - .001, 0, .012, .54 * j + .001, .54 * j + .539, .002); }, { solid: false, shade: 0 });
+put('健身房', '啞鈴架', 459, 290, 'E', 1.20, .38, .80, k => { for (const x of [-.56, .56]) k.box(IRON, x - .025, x + .025, 0, .8, .04, .09, .004).box(IRON, x - .025, x + .025, 0, .04, .02, .38, .004); for (const [y, z] of [[.34, .24], [.7, .17]]) { k.box(IRON, -.58, .58, y, y + .03, z - .13, z + .13, .004); for (let i = 0; i < 5; i++) { const x = -.46 + .23 * i, r = .045 + .006 * i; k.move(x, y + .03 + r, z, q => q.cyl(PLATE, 0, 0, -.1, .1, .013, .013, 10).cyl('#2c2e30', 0, 0, -.12, -.045, r, r, 18).cyl('#2c2e30', 0, 0, .045, .12, r, r, 18), Math.PI / 2); } } });
+put('健身房', '全身鏡', 459, 290, 'E', 1.40, .02, 2.10, k => { k.box('#c9cfd0', -.7, .7, .9, 2.1, .004, .016, .002); mirror(k, 1.39, .905, 2.095, .0175); }, { solid: false, shade: 0 });
+put('健身房', '重訓椅', 550, 246, 'S', .52, 1.22, .48, k => { k.box('#5c6650', -.14, .14, .41, .48, .02, .84, .03).box('#5c6650', -.14, .14, .41, .48, .87, 1.2, .03).box(IRON, -.03, .03, .35, .41, .1, 1.1, .004); for (const z of [.18, 1.04]) k.box(IRON, -.03, .03, 0, .36, z - .03, z + .03, .004).box(IRON, -.26, .26, 0, .045, z - .03, z + .03, .006); }, { shade: .5 });
+put('健身房', '飛輪車', 474, 392, 'E', .50, 1.02, 1.18, k => { for (const z of [.1, .9]) k.box(IRON, -.25, .25, 0, .05, z - .03, z + .03, .01); k.rod(IRON, [0, .05, .1], [0, .05, .9], .025).rod(IRON, [0, .05, .3], [0, .82, .22], .024).rod(IRON, [0, .08, .55], [0, .98, .76], .024).rod(IRON, [0, .45, .27], [0, .5, .64], .022); k.move(0, .3, .7, q => q.cyl('steel:#b9bcbd', 0, 0, -.02, .02, .22, .22, 40).cyl('#2c2e30', 0, 0, -.024, .024, .09, .09, 28), 0, 0, Math.PI / 2); k.move(0, .27, .42, q => q.cyl('#2c2e30', 0, 0, -.05, .05, .07, .07, 24), 0, 0, Math.PI / 2); k.box('#2c2e30', -.07, .07, .82, .88, .08, .34, .025); k.rod(IRON, [-.2, 1.02, .8], [.2, 1.02, .8], .014).rod(IRON, [-.2, 1.02, .8], [-.2, 1.08, .98], .014).rod(IRON, [.2, 1.02, .8], [.2, 1.08, .98], .014).box('screen:#111315', -.09, .09, 1.04, 1.16, .8, .815, .004); for (const [x, y] of [[-.13, .16], [.13, .38]]) k.box('#2c2e30', x - .05, x + .05, y - .01, y + .015, .37, .47, .005).rod(PLATE, [Math.sign(x) * .05, .27, .42], [Math.sign(x) * .06, y, .42], .011); }, { shade: .5 });
+
+/* —— 陽台 —— */
+put('上陽台', '戶外小圓桌', 1078, 82, 'S', .56, .56, .72, k => k.move(0, 0, .28, q => q.cyl('dark', 0, 0, .7, .72, .28, .28, 40).cyl(IRON, 0, 0, .02, .7, .02, .02, 14).cyl(IRON, 0, 0, 0, .02, .18, .18, 28)), { round: true, shade: .5 });
+for (const [x, dir] of [[1034, 'E'], [1122, 'W']]) put('上陽台', '戶外椅', x, 103, dir, .47, .50, .84, k => chair(k, '#8b9080'), { hide: x > 1100, shade: .4 });
+put('上陽台', '陽台盆栽', 1130, 54, 'S', .30, .30, 1.05, k => k.move(0, 0, .15, q => plant(q, 1.05, .32, 83, '#a99c8b', .15, .28)), { round: true });
+put('下陽台', '洗衣機與烘衣機', 562.5, 905, 'N', 1.24, .60, .87, k => { for (const x of [-.31, .31]) { k.box(WHITE, x - .3, x + .3, .01, .85, 0, .58, .015); k.move(x, .42, .58, q => q.cyl('steel:#c4c7c8', 0, 0, 0, .025, .2, .19, 40).cyl('screen:#1b1e21', 0, 0, .02, .03, .155, .15, 36), Math.PI / 2); k.box('screen:#1b1e21', x + .02, x + .26, .74, .81, .578, .584, .002); } k.box('oak~', -.62, .62, .85, .87, 0, .6, .003); });
+
+/* —— 天花燈：圖面沒有燈具位置，依房間中心與使用區配置 —— */
+for (const [room, x, y, d, power, range] of [['客廳', 1003, 300, .56, 11, 4.6], ['客廳', 1003, 478, .40, 7.5, 4.0], ['書房', 742, 318, .46, 9.5, 4.2], ['走道', 560, 466, .28, 5.5, 3.4], ['玄關', 993, 640, .32, 6.5, 3.6], ['儲藏室', 1100, 536, .22, 3.6, 2.8], ['廚房', 745, 795, .42, 8.5, 3.8], ['主臥', 300, 318, .56, 11, 4.6], ['主浴', 118, 372, .32, 6.5, 3.6], ['公共浴室', 575, 600, .30, 6, 3.4], ['小孩房', 385, 590, .46, 9, 4.2], ['健身房', 560, 292, .46, 9, 4.2]])
+  put(room, '吸頂燈', x, y - d / 2 / S, 'S', d, d, H, k => { const h = H - k.m.elements[13]; k.move(0, 0, d / 2, q => q.cyl('#f4f1ea', 0, 0, h - .065, h, d / 2, d / 2, 48).cyl('glowC:#fbf6ec', 0, 0, h - .078, h - .064, d / 2 - .02, d / 2 - .02, 48).light(0, [0, h - .1, 0], null, power, range, [0, .12, 1], { soft: .1, r: d * .42 })); }, { solid: false, shade: 0 });
+
+const styled = [];                                                       // [網格, 風格編號]
+for (const key in kit.sets) {                                            // 每種材質一個網格；有造型差異的部分每種風格一個
+  const q = kit.sets[key], [k, own] = key.split('-'), g = new THREE.BufferGeometry(); for (const [n, a, s] of [['position', q.p, 3], ['normal', q.n, 3], ['uv', q.u, 2], ['color', q.c, 1]]) g.setAttribute(n, new THREE.Float32BufferAttribute(a, s));
+  const m = new THREE.Mesh(g, FM[k][0]); m.castShadow = !['glass', 'rug'].includes(k) && !k.startsWith('glow'); m.receiveShadow = k !== 'glass'; m.name = 'furniture-' + key; if (own) styled.push([m, +own]); building.add(m);
+}
+{ // 家具底部的接觸陰影：把佔地畫成柔和遮罩，只作用在地面
+  const res = .04, x0 = field.x0, z0 = field.z0, w = Math.ceil(field.sx / res), h = Math.ceil(field.sz / res); let a = new Float32Array(w * h);
+  for (const f of fittings) { if (!f.shade) continue; const b = f.body, e = Math.hypot(b.hx, b.hz) + (b.r || 0); for (let j = Math.max(0, (b.cz - e - z0) / res | 0); j < Math.min(h, (b.cz + e - z0) / res + 1); j++) for (let i = Math.max(0, (b.cx - e - x0) / res | 0); i < Math.min(w, (b.cx + e - x0) / res + 1); i++) { const dx = x0 + (i + .5) * res - b.cx, dz = z0 + (j + .5) * res - b.cz, lx = Math.abs(dx * b.c + dz * b.s) - b.hx, lz = Math.abs(-dx * b.s + dz * b.c) - b.hz; if (b.r ? Math.hypot(dx, dz) < b.r : lx < 0 && lz < 0) a[j * w + i] = Math.max(a[j * w + i], f.shade); } }
+  for (let pass = 0; pass < 2; pass++) for (const st of [1, w]) { const o = new Float32Array(w * h); for (let k = 0; k < w * h; k++) { let s = 0; for (let q = -3; q <= 3; q++) s += a[k + q * st] || 0; o[k] = s / 7; } a = o; }
+  const d = new Uint8Array(w * h * 4); for (let k = 0; k < w * h; k++) d[k * 4] = a[k] * 255; const t = new THREE.DataTexture(d, w, h, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; shadeU.value = t; shadeBox.value.set(x0, z0, w * res, h * res);
+}
+
+/* ───────── 6c. 日夜與燈光 ─────────
+   燈光預算固定，不隨燈具數量增加：
+   ．會投影的即時光源只有 1 盞（白天是太陽，夜裡改作微弱月光），陰影圖只在時間或門片變動時重算。
+   ．室內燈不使用 Three.js 光源。每盞燈先由顯示卡算出一小張「照不照得到」的圖（牆、門、家具會擋光），
+     著色時每個像素只計算附近照得到的幾盞；白天三組燈都關閉時完全略過。                                  */
+const mood = { lamp: ['#ffe2c0', '#ffd3a2', '#ffdcb2'], gain: [1, 1, 1], day: [1, 1], fill: 1, tint: null, exposure: 1, shine: 1 };   // 目前風格的燈光設定，見 6e
+const TILE = 128, ATLAS = Math.ceil(Math.sqrt(lamps.length)), SLOTS = 12;
+{ const n = lamps.length, d = new Float32Array(n * 16), put4 = (i, row, v) => d.set(v, (row * n + i) * 4);
+  lamps.forEach((l, i) => { const v = l.b.clone().sub(l.a), c = new THREE.Color(mood.lamp[l.group]).multiplyScalar(l.power); l.half = l.range + v.length() / 2; l.mid = l.a.clone().add(l.b).multiplyScalar(.5);
+    put4(i, 0, [l.a.x, l.a.y, l.a.z, l.range]); put4(i, 1, [v.x, v.y, v.z, l.group]); put4(i, 2, [c.r, c.g, c.b, l.half]); put4(i, 3, [...l.beam, l.soft]); });
+  const t = new THREE.DataTexture(d, n, 4, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; lampU.uLamp.value = t; lampU.uAtlas.value = ATLAS; }
+function tintLamps() { const t = lampU.uLamp.value; lamps.forEach((l, i) => { const c = new THREE.Color(mood.lamp[l.group]).multiplyScalar(l.power); t.image.data.set([c.r, c.g, c.b], (2 * lamps.length + i) * 4); }); t.needsUpdate = true; }
+
+/* 每個 10 公分格子列出照得到的燈（只看牆，門當作打開），同時算出燈光在房間內反彈後的底光 */
+const lampStats = { lamps: lamps.length, most: 0, dropped: 0 };
+{ const { w, h, x0, z0 } = field, n = w * h, wallAt = (x, z) => { const c = cellAt(PXX(x), PXY(z)); return c >= 0 && kind[c] === 1; };
+  const solid = new Uint8Array(n), list = Array.from({ length: n }, () => []), base = [0, 1, 2].map(() => new Float32Array(n)), at = k => [x0 + (k % w + .5) * .1, z0 + ((k / w | 0) + .5) * .1];
+  for (let k = 0; k < n; k++) solid[k] = wallAt(...at(k)) ? 1 : 0;
+  lamps.forEach((l, id) => {
+    const see = new Uint8Array(n), near = (x, z) => { const vx = l.b.x - l.a.x, vz = l.b.z - l.a.z, t = clamp(((x - l.a.x) * vx + (z - l.a.z) * vz) / (vx * vx + vz * vz || 1), 0, 1); return Math.hypot(l.a.x + vx * t - x, l.a.z + vz * t - z); };
+    const i0 = Math.max(1, (l.mid.x - l.half - x0) / .1 | 0), i1 = Math.min(w - 2, (l.mid.x + l.half - x0) / .1 | 0), j0 = Math.max(1, (l.mid.z - l.half - z0) / .1 | 0), j1 = Math.min(h - 2, (l.mid.z + l.half - z0) / .1 | 0);
+    const each = f => { for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) f(j * w + i); };
+    each(k => { if (solid[k]) return; const [x, z] = at(k), d = near(x, z); if (d > l.range) return;
+      for (const p of [l.mid, l.a, l.b]) { const dx = p.x - x, dz = p.z - z, m = Math.ceil(Math.hypot(dx, dz) / .05); let ok = true; for (let q = 1; q < m && ok; q++) ok = !wallAt(x + dx * q / m, z + dz * q / m); if (ok) { see[k] = 1; break; } }
+      if (see[k]) base[l.group][k] += l.power * Math.max(...l.beam) * (1 - (d / l.range) ** 2) ** 2 / (d * d + 1.7); });
+    for (const intoWall of [0, 0, 1, 1]) { const was = see.slice(); each(k => { if (!was[k] && solid[k] === intoWall && (was[k - 1] || was[k + 1] || was[k - w] || was[k + w])) see[k] = 1; }); }
+    each(k => { if (see[k]) list[k].push([l.power * Math.max(...l.beam) * (1 - Math.min(1, near(...at(k)) / l.range) ** 2) ** 2 / (near(...at(k)) ** 2 + l.soft + .1), id + 1]); });
+  });
+  const ids = new Uint8Array(n * (SLOTS / 4) * 4);
+  list.forEach((a, k) => { a.sort((p, q) => q[0] - p[0]); lampStats.most = Math.max(lampStats.most, a.length); a.slice(SLOTS).forEach(q => lampStats.dropped = Math.max(lampStats.dropped, q[0])); a.slice(0, SLOTS).forEach((q, i) => ids[((i >> 2) * n + k) * 4 + (i & 3)] = q[1]); });
+  const t = new THREE.DataTexture(ids, w, h * SLOTS / 4, THREE.RGBAFormat); t.needsUpdate = true; lampU.uIdx.value = t;
+  const B = base.map(field.bounce), d = new Uint8Array(n * 4); for (let k = 0; k < n; k++) for (let c = 0; c < 3; c++) d[k * 4 + c] = clamp(B[c][k] / 2, 0, 1) * 255;
+  const b = new THREE.DataTexture(d, w, h, THREE.RGBAFormat); b.magFilter = b.minFilter = THREE.LinearFilter; b.needsUpdate = true; lampU.uBounce.value = b; }
+
+/* 燈光可見度：先把牆、門片、家具畫成俯視高度圖，再從地面與牆面朝燈具逐步檢查是否被擋住 */
+let bakeStale;
+const bake = (() => {
+  const box = new THREE.Vector4(field.x0, field.z0, field.sx, field.sz), w = Math.ceil(field.sx / .025), h = Math.ceil(field.sz / .025), wall = new Uint8Array(w * h * 4);
+  for (let k = 0; k < w * h; k++) { const c = cellAt(PXX(field.x0 + (k % w + .5) * field.sx / w), PXY(field.z0 + ((k / w | 0) + .5) * field.sz / h)); let lo = 0, hi = 3; if (c >= 0) { let a = 0, b = NB; while (a < NB && mask[c] >> a & 1) a++; while (b > 0 && mask[c] >> b - 1 & 1) b--; lo = a === NB ? 3 : Math.max(0, bands[a]); hi = b === NB ? 3 : bands[b]; } wall[k * 4] = lo / 3 * 255; wall[k * 4 + 1] = hi / 3 * 255; wall[k * 4 + 3] = 255; }
+  const wallTex = new THREE.DataTexture(wall, w, h, THREE.RGBAFormat); wallTex.needsUpdate = true;
+  const near = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }, tops = new THREE.WebGLRenderTarget(w, h, { ...near, depthBuffer: false }), occ = new THREE.WebGLRenderTarget(w, h, { ...near, depthBuffer: false }), atlas = new THREE.WebGLRenderTarget(TILE * ATLAS, TILE * ATLAS, { depthBuffer: false });
+  const cam = new THREE.OrthographicCamera(-field.sx / 2, field.sx / 2, field.sz / 2, -field.sz / 2, 0, 2.7); cam.position.set(field.x0 + field.sx / 2, -.2, field.z0 + field.sz / 2); cam.up.set(0, 0, 1); cam.lookAt(cam.position.x, 5, cam.position.z);   // 由下往上看，左右才會和牆體圖一致
+  const height = door => new THREE.ShaderMaterial({ side: THREE.DoubleSide, depthTest: false, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, vertexShader: 'varying float y; void main(){ vec4 p = modelMatrix*vec4(position,1.); y = p.y; gl_Position = projectionMatrix*viewMatrix*p; }', fragmentShader: `varying float y; void main(){ gl_FragColor = vec4(${door ? '0.,y/3.' : 'y/3.,0.'},0.,1.); }` });
+  const top = new THREE.Scene(), fMat = height(false), dMat = height(true), pairs = [], same = [];
+  for (const m of building.children) if (/^furniture-(?!glow|glass|rug|leaf)/.test(m.name)) { const q = new THREE.Mesh(m.geometry, fMat); q.frustumCulled = false; top.add(q); same.push([m, q]); }
+  for (const d of doors) if (!d.glazed) for (const g of d.leaves) g.traverse(m => { if (!m.isMesh) return; const q = new THREE.Mesh(m.geometry, dMat); q.matrixAutoUpdate = false; q.frustumCulled = false; top.add(q); pairs.push([m, q]); });
+  const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)), page = new THREE.Scene().add(quad); quad.frustumCulled = false;
+  const vs = 'varying vec2 q; void main(){ q = uv; gl_Position = vec4(position.xy, 0., 1.); }';
+  const join = new THREE.ShaderMaterial({ depthTest: false, uniforms: { a: { value: wallTex }, b: { value: tops.texture } }, vertexShader: vs, fragmentShader: `uniform sampler2D a, b; varying vec2 q; void main(){ ivec2 c = ivec2(gl_FragCoord.xy), m = textureSize(b, 0) - 1; float d = 0.;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) d = max(d, texelFetch(b, clamp(c + ivec2(x, y), ivec2(0), m), 0).g);
+    vec4 w = texelFetch(a, c, 0); gl_FragColor = vec4(max(w.r, d), w.g, texelFetch(b, c, 0).r, 1.); }` });
+  const trace = new THREE.ShaderMaterial({ depthTest: false, uniforms: { o: { value: occ.texture }, box: { value: box }, a: { value: null }, b: { value: null }, r: { value: 0 }, mid: { value: null }, half_: { value: 1 } }, vertexShader: vs, fragmentShader: `uniform sampler2D o; uniform vec4 box; uniform vec3 a, b, mid; uniform float r, half_; varying vec2 q;
+    float ray(vec3 p, vec3 l, bool furn) { float D = length(l.xz - p.xz); int n = min(int(ceil(D/.045)), 150); bool start = true;
+      for (int i = 0; i < n; i++) { float t = (float(i) + .5)/float(n); vec3 s = mix(p, l, t); vec4 h = texture2D(o, (s.xz - box.xy)/box.zw)*3.;
+        bool w = s.y < h.r || s.y > h.g; if (w && !start) return 0.; if (!w) start = false; if (furn && s.y < h.b - .012 && D*(1. - t) > .24) return 0.; }
+      return 1.; }
+    void main(){ vec2 p = mid.xz + (q - .5)*2.*half_, v = vec2(0.);
+      for (int i = 0; i < 8; i++) { float f = float(i) + .5; vec3 l = mix(a, b, f/8.) + vec3(cos(f*2.4), 0., sin(f*2.4))*r*sqrt(f/8.); v += vec2(ray(vec3(p.x, 1.2, p.y), l, false), ray(vec3(p.x, .02, p.y), l, true)); }
+      gl_FragColor = vec4(v/8., 0., 1.); }` });
+  lampU.uVis.value = atlas.texture;
+  const seen = doors.map(() => -1);
+  bakeStale = () => { seen.fill(-1); for (const l of lamps) l.baked = false; };
+  return () => {                                                         // 只重算受門片影響的燈
+    const moved = doors.filter((d, i) => { const m = seen[i] !== d.t; seen[i] = d.t; return m; }); if (!moved.length) return 0;
+    const todo = lamps.filter(l => !l.baked || moved.some(d => Math.hypot(d.at[0] - l.mid.x, d.at[1] - l.mid.z) < l.half + 1)), auto = renderer.autoClear, old = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha();
+    for (const [m, q] of same) q.visible = m.visible;
+    for (const [m, q] of pairs) { m.updateWorldMatrix(true, false); q.matrix.copy(m.matrixWorld); }
+    renderer.setClearColor(0, 0); renderer.setRenderTarget(tops); renderer.clear(); renderer.autoClear = false; renderer.render(top, cam);
+    quad.material = join; renderer.setRenderTarget(occ); renderer.render(page, flat); quad.material = trace; atlas.scissorTest = true;
+    for (const l of todo) { const i = lamps.indexOf(l), u = trace.uniforms, x = i % ATLAS * TILE, y = (i / ATLAS | 0) * TILE; u.a.value = l.a; u.b.value = l.b; u.mid.value = l.mid; u.r.value = l.r; u.half_.value = l.half; atlas.viewport.set(x, y, TILE, TILE); atlas.scissor.set(x, y, TILE, TILE); renderer.setRenderTarget(atlas); renderer.render(page, flat); l.baked = true; }
+    renderer.setRenderTarget(null); renderer.autoClear = auto; renderer.setClearColor(old, alpha); return todo.length;
+  };
+})();
+
+/* 自然光：主要窗戶在圖面上方，另有兩面在左側，因此太陽固定由圖面上方偏左進來，越晚越低、越偏左（圖面沒有指北） */
+const hemi = new THREE.HemisphereLight(), sun = new THREE.DirectionalLight(); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 1, far: 34 }); sun.shadow.bias = -.0002; sun.shadow.normalBias = .028;
+scene.add(hemi, sun, sun.target);
+const skyU = Object.fromEntries(['top', 'mid', 'low', 'gnd', 'glow'].map(k => [k, { value: new THREE.Color() }])); skyU.dir = { value: new THREE.Vector3() }; skyU.far = { value: 0 };
+const SKY = `uniform vec3 top, mid, low, gnd, glow, dir; uniform float far;   // 天空顏色；遠景也用它淡入天際
+    vec3 sky(vec3 n){ float s = max(dot(n, dir), 0.); vec3 c = mix(low, mix(mid, top, smoothstep(.10, .75, n.y)), smoothstep(0., .26, n.y)); return mix(c, glow*1.05, far*(pow(s, 5.)*.38 + pow(s, 60.)*.5)); }`;
+const skyMesh = new THREE.Mesh(new THREE.SphereGeometry(10, 32, 32), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, toneMapped: false, uniforms: skyU, vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix*vec4(mat3(modelViewMatrix)*position, 1.); gl_Position.z = gl_Position.w*.99999; }',   // 永遠在最遠處
+  fragmentShader: `varying vec3 d; ${SKY}
+    float at(vec2 i){ vec3 q = fract(vec3(i.xyx)*.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y)*q.z); }
+    float cell(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3. - 2.*f); return mix(mix(at(i), at(i + vec2(1., 0.)), f.x), mix(at(i + vec2(0., 1.)), at(i + vec2(1., 1.)), f.x), f.y); }
+    void main(){ vec3 n = normalize(d); n.y = max(n.y, 0.); vec3 c = sky(n); vec2 p = n.xz/(n.y + .16)*vec2(.9, 1.7);      // 少量薄雲
+    float m = smoothstep(.50, .86, cell(p)*.55 + cell(p*2.3 + 7.)*.30 + cell(p*5.1 + 3.)*.15)*smoothstep(.02, .16, n.y); gl_FragColor = vec4(mix(c, mix(low, glow, .3*far)*1.06, m*.42), 1.);
+    #include <colorspace_fragment>
+    gl_FragColor.rgb += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233)))*43758.5453) - .5)/200.; }` })); skyMesh.frustumCulled = false; scene.add(skyMesh);
+// 時刻　天空：頂、中、地平線、地面　環境光：上、下、強度　日／月光：顏色、強度　靠窗亮度：底、窗邊　曝光
+const HOURS = [
+  [12.0, '#86aecb', '#bfd6e3', '#eef3f3', '#b9c1bd', '#ffffff', '#f3eee6', 3.9, '#fff3e0', 2.7, .40, .40, 1.15],
+  [15.5, '#89abc6', '#cddae0', '#f7efdf', '#bfc0b6', '#fff9f0', '#f3e8da', 3.5, '#ffe3ba', 3.0, .38, .44, 1.15],
+  [17.25, '#8fb0d0', '#efd8c4', '#ffdcae', '#b9a896', '#fff0de', '#f7dec4', 3.3, '#ffb872', 5.4, .37, .52, 1.24],
+  [18.0, '#5a76a8', '#dba89a', '#ffae78', '#83726f', '#ffd9c2', '#dcb49c', 2.1, '#ff9654', 2.4, .33, .58, 1.24],
+  [18.35, '#33497c', '#947ba0', '#e2917a', '#544e5e', '#cdb2c0', '#9c8a90', 1.35, '#ff8c4c', 0, .30, .60, 1.2],
+  [18.9, '#152654', '#2f467c', '#5d6590', '#1f2740', '#7f92c8', '#525c78', .60, '#9db4e6', 0, .27, .63, 1.15],
+  [19.6, '#091430', '#11224a', '#223a69', '#0c1424', '#5f78b4', '#2f3a56', .38, '#9db4e6', .16, .25, .65, 1.15],
+  [21.0, '#060d22', '#0c1938', '#182b52', '#080e1b', '#566da6', '#28324a', .32, '#9db4e6', .16, .25, .65, 1.15],
+].map(r => r.map(v => typeof v === 'string' ? new THREE.Color(v) : v));
+const smooth = (a, b, v) => { v = clamp((v - a) / (b - a), 0, 1); return v * v * (3 - 2 * v); };
+const LAMP_TIME = [[18.0, 18.4], [18.5, 18.9], [19.0, 19.4]];           // 依序：天花燈、檯燈、櫃內燈
+const clock = { t: CONFIG.startHour, goal: CONFIG.startHour, min: 12, max: 21 }, glossy = Object.values(FM).map(f => f[0]).filter(m => m.envMap).map(m => [m, m.envMapIntensity]), sunDir = new THREE.Vector3();
+function applyTime(t) {
+  let i = 0; while (i < HOURS.length - 2 && t >= HOURS[i + 1][0]) i++; const A = HOURS[i], B = HOURS[i + 1], f = clamp((t - A[0]) / (B[0] - A[0]), 0, 1), v = k => typeof A[k] === 'number' ? A[k] + (B[k] - A[k]) * f : new THREE.Color().lerpColors(A[k], B[k], f);
+  const night = t > 18.6, el = (night ? 36 : Math.max(1.5, 52 * Math.cos((t - 12) / 6.4 * Math.PI / 2))) * Math.PI / 180, az = (night ? 20 : 12 + 18 * (t - 12) / 6.3) * Math.PI / 180;   // 仰角；由圖面上方往左偏的角度
+  const dir = new THREE.Vector3(-Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
+  if (dir.distanceTo(sunDir) > 1e-5) { sunDir.copy(dir); sun.position.copy(dir).multiplyScalar(17); renderer.shadowMap.needsUpdate = true; }
+  ['top', 'mid', 'low', 'gnd'].forEach((k, n) => skyU[k].value.copy(v(n + 1))); hemi.color.copy(v(5)); hemi.groundColor.copy(v(6)); if (mood.tint) for (const c of [hemi.color, hemi.groundColor]) c.lerp(new THREE.Color(mood.tint[0]).multiplyScalar(c.r * .3 + c.g * .59 + c.b * .11), mood.tint[1]); hemi.intensity = v(7) * mood.fill; sun.color.copy(v(8)); sun.intensity = v(9);
+  skyU.dir.value.copy(dir); skyU.glow.value.copy(sun.color).lerp(new THREE.Color('#fff6e4'), .35); skyU.far.value = night ? 0 : Math.min(1, v(9) / 3) * (1 - el * .75); MAT.glass.opacity = .05 + .11 * Math.min(1, v(7) / 3); lampU.uDay.value.set(v(10) * mood.day[0], v(11) * mood.day[1]); renderer.toneMappingExposure = v(12) * mood.exposure;
+  const on = LAMP_TIME.map(([a, b]) => smooth(a, b, t)); lampU.uOn.value.set(...on.map((q, n) => q * mood.gain[n])); ['glowC', 'glowT', 'glowK'].forEach((k, n) => { FM[k][0].emissiveIntensity = on[n] * GLOW[n]; });
+  const env = hemi.intensity / 4 + .22 * on[0] + .05 * on[1] + .05 * on[2]; for (const [m, e] of glossy) m.envMapIntensity = e * env * mood.shine;
+  outdoorTime(t); if (on[0] > 0) bake();
+  return on;
+}
+
+/* ───────── 6d. 戶外環境（示意設定） ─────────
+   圖面只畫到外牆與陽台，沒有樓層、基地或周邊資料。這一節的地面、植栽、步道燈與建築量體全部是示意設定，不代表實際環境。
+   配置原則：① 只放在外牆與陽台之外；② 植栽頂端低於人眼高度，不會越過地平線；
+             ③ 建築離住宅 45 公尺以上，主要窗景方向壓低，日照方向再壓低，落地窗正前方留空。
+   全部合併成一個網格、一個簡單著色器；不投影，也不參與室內光線計算。                    */
+const GROUND = -CONFIG.ground, EDGE = Math.max(1, S / .0135);             // EDGE：比例改大時，戶外跟著往外退
+const TREES = [[-13, -15, 6.6], [-8.6, -21, 7.2], [-3.2, -17, 6.3], [.2, -25, 7.2], [-1.5, -35, 7], [-17, -28, 7.2], [13.5, -17, 6.7], [16.5, -27, 7.2], [11.5, -36, 6.8], [23, -20, 7], [-26, -19, 7],   // [x, z, 樹高]，原點在圖面中央
+  [-16.5, -4, 6.5], [-20, 4, 7.1], [-16, 10.5, 6.4], [-27, -5, 7.2], [-27, 12, 7], [-10.5, 16, 6.5], [-3.5, 20, 7.1], [4.5, 16.5, 6.4], [-16, 24, 7.2], [11, 23, 7]].map(([x, z, h]) => [x * EDGE, z * EDGE, Math.min(h, CONFIG.ground + .9)]);
+const SHRUBS = [[-10.5, -8.6], [-9.2, -9.1], [-5, -8.3], [-3.6, -8.7], [-1.9, -8.3], [1.2, -8.6], [2.6, -8.3], [10.4, -9.4], [11.6, -8.8], [-10.6, 2.4], [-10.9, 4], [-9.8, 8.4], [-6.4, 9], [-4.9, 8.6], [-1.4, 9.2]].map(([x, z]) => [x * EDGE, z * EDGE]);
+const POSTS = [[-9, -14.6, 3.2], [5.5, -14.6, 3.2], [19, -14.6, 3.2], [9.2, -28, 3.2], [-13.6, 0, 3.2], [-13.6, 15, 3.2], [-26, -42.6, 5.5], [-4, -42.6, 5.5], [22, -42.6, 5.5]].map(([x, z, h]) => [x * EDGE, z * EDGE, h]);
+const outside = new Geo(), tint = [], blocks = [];                        // tint：rgb＋用途（0 一般、大於 0 為建築編號、-1 燈頭）
+const paint = (hex, code = 0, k = () => 1) => { const c = new THREE.Color(hex); for (let i = tint.length / 4; i < outside.p.length / 3; i++) { const f = k(outside.p[i * 3], outside.p[i * 3 + 1], outside.p[i * 3 + 2]); tint.push(c.r * f, c.g * f, c.b * f, code); } };
+{ const rnd = rng(77), pad = (x0, z0, x1, z1, y, hex) => { const e = EDGE; outside.quad([x0 * e, GROUND + y, z0 * e], [x1 * e, GROUND + y, z0 * e], [x1 * e, GROUND + y, z1 * e], [x0 * e, GROUND + y, z1 * e], [0, 1, 0]); paint(hex); };
+  const disc = (x, z, r, y, n, hex, k) => { for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, b = (i + 1) / n * Math.PI * 2; outside.p.push(x, y, z, x + Math.cos(b) * r, y, z + Math.sin(b) * r, x + Math.cos(a) * r, y, z + Math.sin(a) * r); for (let q = 0; q < 3; q++) { outside.n.push(0, 1, 0); outside.u.push(0, 0); } } paint(hex, 0, k); };
+  const ico = [1, 2].map(d => new THREE.IcosahedronGeometry(1, d).attributes.position.array);
+  const blob = (x, y, z, rx, ry, s, fine) => { const a = ico[fine]; for (let i = 0; i < a.length; i += 3) { const X0 = a[i], Y0 = a[i + 1], Z0 = a[i + 2], k = 1 + .10 * Math.sin(X0 * 4.1 + s) * Math.cos(Z0 * 3.7 - s) + .07 * Math.sin(Y0 * 5.3 + s * 2);
+    outside.p.push(x + X0 * rx * k, y + Y0 * ry * k, z + Z0 * rx * k); const l = Math.hypot(X0 / rx, Y0 / ry, Z0 / rx); outside.n.push(X0 / rx / l, Y0 / ry / l, Z0 / rx / l); outside.u.push(0, 0); } };
+  // 地面：外圍、街道、草地、步道、住宅周邊鋪面
+  const LAWN = '#93a673'; disc(0, 0, 420, GROUND, 48, '#b8b5a8'); pad(-300, -51, 300, -44, .05, '#8f9192'); pad(-300, 44, 300, 51, .05, '#8f9192'); pad(-51, -44, -44, 44, .05, '#8f9192'); pad(44, -44, 51, 44, .05, '#8f9192');
+  pad(-41.5, -41.5, 41.5, 41.5, .05, LAWN); pad(-41.5, -13.6, 41.5, -11.8, .10, '#d3cbbb'); pad(7, -41.5, 8.6, -13.6, .10, '#d3cbbb'); pad(-12.8, -11.8, -11.2, 41.5, .10, '#d3cbbb'); pad(-9.4, -7.7, 9.4, 7.7, .10, '#c9c4b8');
+  // 植栽：樹＝樹幹＋三團樹冠；灌木＝一團。樹下以草地漸層表示陰影
+  TREES.forEach(([x, z, h], n) => { const top = GROUND + h, r = h * .24, s = n * 1.7, hue = ['#7f9a5c', '#8aa066', '#73905a'][n % 3]; disc(x, z, r * 1.7, GROUND + .14, 18, LAWN, (a, y, b) => Math.hypot(a - x, b - z) < .01 ? .5 : 1);
+    outside.box(x - .11, GROUND, z - .11, x + .11, top - h * .42, z + .11); paint('#7a6653'); const shadeUp = (a, y) => .62 + .5 * clamp((y - (top - h * .62)) / (h * .62), 0, 1);
+    blob(x, top - h * .235, z, r * .86, h * .2, s, 1); blob(x + r * .55 * Math.cos(s), top - h * .37, z + r * .55 * Math.sin(s), r * .8, h * .19, s + 1, 1); blob(x - r * .58 * Math.cos(s), top - h * .41, z - r * .58 * Math.sin(s), r * .78, h * .18, s + 2, 1); paint(hue, 0, shadeUp); });
+  SHRUBS.forEach(([x, z], n) => { const r = .55 + rnd() * .3; blob(x, GROUND + r * .62, z, r, r * .8, n, 0); paint(n % 3 ? '#7d9660' : '#93a56f', 0, (a, y) => .7 + .4 * (y - GROUND) / 1.2); });
+  POSTS.forEach(([x, z, h]) => { outside.box(x - .04, GROUND, z - .04, x + .04, GROUND + h, z + .04); paint('#5b5f61'); outside.box(x - .16, GROUND + h, z - .16, x + .16, GROUND + h + .14, z + .16); paint('#d9d3c4', -1); });
+  // 遠景建築：三圈方塊，頂端仰角依方位設上限（度；方位由圖面正上方往左為正）
+  const cap = az => az > -38 && az <= 2 ? 1.7 : az > 2 && az < 42 ? 2.2 : az > -70 && az < 75 ? 3.2 : 6.5;
+  for (const [dist, stepA, w0, w1, h0, h1] of [[64, 18, 10, 16, 9, 15], [112, 13, 13, 20, 15, 27], [195, 12, 18, 32, 24, 48]]) for (let a = -180; a < 180 - stepA / 2; a += stepA) {
+    const az = a + (rnd() - .5) * stepA * .35, w = w0 + rnd() * (w1 - w0), d = w0 + rnd() * (w1 - w0) * .7, q = dist * (1 + rnd() * .1) * EDGE, x = -Math.sin(az * Math.PI / 180) * q, z = -Math.cos(az * Math.PI / 180) * q, want = h0 + rnd() * (h1 - h0), hue = ['#d9d3c7', '#cbc8c1', '#c4b4a2', '#dcdad5', '#b9aea0'][rnd() * 5 | 0];
+    if (dist < 70 && az > -30 && az < 6) continue;                       // 落地窗正前方留空
+    const near = Math.hypot(Math.max(0, Math.abs(x) - w / 2 - 7.7 * EDGE), Math.max(0, Math.abs(z) - d / 2 - 6 * EDGE)), limit = Math.min(...[[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]].map(([i, j]) => cap(Math.atan2(-(x + i * w / 2), -(z + j * d / 2)) * 180 / Math.PI)));
+    const h = Math.max(6, Math.min(want, CONFIG.ground + CONFIG.eye + near * Math.tan(limit * (.35 + .65 * rnd()) * Math.PI / 180)));
+    blocks.push({ x, z, w, d, h, near }); outside.box(x - w / 2, GROUND, z - d / 2, x + w / 2, GROUND + h, z + d / 2); paint(hue, blocks.length); }
+}
+const outU = { ...skyU, sunC: { value: sun.color }, sunI: { value: 0 }, hour: { value: 0 }, post: { value: 0 }, posts: { value: POSTS.map(([x, z, h]) => new THREE.Vector3(x, GROUND + h, z)) }, y0: { value: GROUND },
+  lo: { value: new THREE.Vector3(X(60), GROUND, Z(99)) }, hi: { value: new THREE.Vector3(X(1160), H + .12, Z(888)) } };
+const outdoorMesh = (() => { const m = outside.mesh(new THREE.ShaderMaterial({ toneMapped: false, uniforms: outU,
+  vertexShader: 'attribute vec4 tint; varying vec3 vP, vN; varying vec4 vC; void main(){ vP = position; vN = normal; vC = tint; gl_Position = projectionMatrix*modelViewMatrix*vec4(position, 1.); }',
+  fragmentShader: `varying vec3 vP, vN; varying vec4 vC; uniform vec3 sunC, lo, hi, posts[${POSTS.length}]; uniform float sunI, hour, post, y0; ${SKY}
+    float hash(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719)))*43758.5453); }
+    float home(vec3 p){ vec3 a = (lo - p)/dir, b = (hi - p)/dir, s = min(a, b), e = max(a, b); return 1. - smoothstep(0., 1., min(min(e.x, e.y), e.z) - max(max(max(s.x, s.y), s.z), 0.)); }   // 住宅本身落在地面的影子
+    void main(){ vec3 n = normalize(vN), c = vC.rgb; float id = floor(vC.a + .5);
+      vec3 light = mix(mix(gnd, low, .35)*.75, mix(mid, low, .3), n.y*.5 + .5) + sunC*(sunI*max(dot(n, dir), 0.)*(id > .5 ? 1. : home(vP + n*.05)));
+      vec3 warm = vec3(1., .70, .38), add = vec3(0.);
+      if (id > .5 && abs(n.y) < .5) {                                    // 立面：簡化窗格，入夜後陸續亮燈
+        vec2 g = vec2(dot(vP.xz, vec2(-n.z, n.x))/2.8, (vP.y - y0)/3.2), f = fract(g), w = max(fwidth(g), vec2(1e-4)); float far2 = smoothstep(.25, .7, max(w.x, w.y));
+        vec2 e = smoothstep(vec2(.22, .30) - w, vec2(.22, .30) + w, f)*(1. - smoothstep(vec2(.78, .76) - w, vec2(.78, .76) + w, f)); float pane = mix(e.x*e.y, .26, far2), r = hash(vec3(floor(g), id));
+        c *= (1. - .34*pane)*(1. - .13*abs(n.x)); add += warm*pane*.62*mix(step(r, .40)*smoothstep(0., .12, hour - 17.9 - r*4.), .16*smoothstep(17.9, 19.5, hour), far2);
+      } else if (id < -.5) add += warm*1.1*post;
+      else if (post > .01) for (int i = 0; i < ${POSTS.length}; i++) { vec3 q = posts[i] - vP; float d2 = dot(q, q); if (d2 < 120.) add += vC.rgb*warm*(post*3.4*(1. - d2/120.)*max(dot(n, q)/sqrt(d2), .12)/(d2*.35 + 2.)); }
+      vec3 v = vP - cameraPosition; float d = length(v); c = mix(c*light, sky(normalize(vec3(v.x, max(v.y, 0.), v.z))), 1. - exp(-pow(d/165., 1.35))) + add*exp(-d/420.);
+      gl_FragColor = vec4(c, 1.);
+      #include <colorspace_fragment>
+      gl_FragColor.rgb += (hash(vec3(gl_FragCoord.xy, 1.)) - .5)/200.; }` }), false, false);
+  m.geometry.deleteAttribute('uv'); m.geometry.setAttribute('tint', new THREE.Float32BufferAttribute(tint, 4)); m.frustumCulled = false; m.name = 'outdoor'; scene.add(m); return m; })();
+{ // 住宅下方樓層：只有外牆側面，由室內地坪往下延伸到戶外地面，不佔室內空間
+  const g = new Geo(), own = (i, j) => { if (i < 0 || j < 0 || i >= NX || j >= NY) return false; const c = j * NX + i; return !!mask[c] || floorOf[c] >= 0; };
+  for (let j = 0; j <= NY; j++) for (let i = 0; i <= NX; i++) { const c = own(i, j), x = X(gx[i]), z = Z(gy[j]);
+    if (j < NY && c !== own(i - 1, j)) g.quad([x, GROUND, z], [x, GROUND, Z(gy[j + 1])], [x, BASE, Z(gy[j + 1])], [x, BASE, z], [c ? -1 : 1, 0, 0]);
+    if (i < NX && c !== own(i, j - 1)) g.quad([x, GROUND, z], [X(gx[i + 1]), GROUND, z], [X(gx[i + 1]), BASE, z], [x, BASE, z], [0, 0, c ? -1 : 1]); }
+  const m = g.mesh(MAT.outer); m.name = 'lower-floors'; scene.add(m); }
+function outdoorTime(t) { outU.sunI.value = Math.min(1, sun.intensity / 4) * .62; outU.hour.value = t; outU.post.value = smooth(18.1, 18.9, t); }
+
+/* ───────── 6e. 室內風格 ─────────
+   三種風格共用同一個場景：牆體、門窗、家具位置與碰撞範圍都不變，切換時只更換
+   色票、貼圖、材質參數、燈光設定，以及少數家具在同一外框內的造型。要改配色，改這裡即可。
+   colors 的鍵是家具程式裡的「材質:原色」；沒列出的小物用 rest 統一調整。                    */
+const STYLES = [
+  { id: 'white', name: '現代白色', chip: ['#f6f7f7', '#d8d3ca', '#8c98a3'], about: ['純白', '淺灰白橡木地板、白色大理石磚', '白色烤漆、灰白石材、淺灰布料、銀色金屬', '中性白光，整體明亮均勻'],
+    mat: { wall: '#f5f5f4', ceil: '#fafafa', leaf: '#eceeee', jamb: '#dfe2e3', panel: '#f1f2f2', metal: '#d5d9db', main: '#cfd4d6', steel: '#b9bec1', glass: '#d6e4ea' },
+    floor: { wood: () => [planks('#d6cfc4', .06, 11, 8, '96,90,84,.26'), [1.44, 2.88], 0, .5], deck: () => [planks('#b7b5b0', .05, 29, 9, '80,80,80,.24'), [1.44, 2.88], 0, .6], tile: () => [stoneTex('#eceded', '150,158,166', '#c9cdd0'), [1.2, 1.2], 0, .4], dark: () => [stoneTex('#c3c7c9', '120,128,134', '#a9aeb1'), [1.2, 1.2], 0, .4] },
+    maps: { oak: () => grainTex('#ddd6ca'), walnut: () => grainTex('#c9c1b5'), stone: () => stoneTex('#f3f4f4', '128,138,148'), dark: () => stoneTex('#8d9295', '214,220,224') },
+    set: { paint: { roughness: .5 }, black: { roughness: .3, metalness: .55 }, steel: { roughness: .24, metalness: .4 } },
+    colors: { 'paint:#e5ddd0': '#f4f5f5', 'paint:#e9e3d8': '#f4f5f5', 'paint:#5d4a39': '#cfd3d5', 'paint:#3b3835': '#b4b9bc', 'paint:#2e2b28': '#8d9397', 'paint:#f2efe9': '#f6f7f7', 'paint:#f4f1ea': '#fafafa', 'paint:#5b5c5d': '#8f9598', 'paint:#5c6650': '#6f7f8c',
+      'black:#3a3c3e': '#d3d7d9', 'steel:#d9dbdc': '#dfe2e4', 'steel:#d9dbdd': '#e3e6e8', 'fabric:#b8ab99': '#d0d4d6', 'fabric:#c1b5a4': '#dbdee0', 'fabric:#6d7862': '#7f90a0', 'fabric:#d9b48a': '#f3f4f4', 'fabric:#e9e2d5': '#f2f4f4', 'fabric:#ddd3c4': '#e9ecec', 'fabric:#4b5157': '#aab2b8', 'fabric:#a89b88': '#b9c0c5',
+      'fabric:#f4f1ea': '#f7f8f8', 'fabric:#e9e2d6': '#eceeef', 'fabric:#f6f3ed': '#f8f9f9', 'fabric:#66715c': '#8a99a6', 'fabric:#a99a86': '#c8cdd0', 'fabric:#faf8f3': '#fafbfb', 'fabric:#cbbda9': '#b4bfc8', 'fabric:#8fa08a': '#9db6c6', 'fabric:#c4b29a': '#d0d6da',
+      'rug:#dccfbb': '#dfe2e3', 'rug:#a8957c': '#aeb6bb', 'rug:#d9cdbc': '#dce0e1', 'rug:#b3a289': '#b2babf', 'rug:#8b8175': '#8f969a', 'rug:#c9d0bd': '#bdd0db', 'rug:#dfe3d6': '#e6eef2', 'glowC:#fbf6ec': '#ffffff', 'glowC:#fff1d8': '#fffaf2', 'glowT:#fff1d8': '#fdfaf5', 'glowK:#fff1d8': '#fffaf2' },
+    rest: c => { const g = c.r * .3 + c.g * .59 + c.b * .11; return c.lerp(new THREE.Color(g, g * 1.01, g * 1.03), .78).lerp(new THREE.Color('#ffffff'), .22); },
+    light: { lamp: ['#fff0df', '#ffe7cd', '#fff1e2'], gain: [1, .9, .9], day: [1.22, 1.10], fill: 1.14, tint: ['#fbfcff', .72], exposure: 1.06, shine: 1.1, warm: [1.06, .96, .86], glow: ['#fff6ea', '#ffe9cf', '#fff3e4'] } },
+  { id: 'nordic', name: '溫暖北歐', chip: ['#efece6', '#cfa676', '#6d7862'], about: ['暖米白', '蜂蜜橡木地板、淺灰地磚', '橡木與胡桃木、米色布料、暖白石材、黑色細金屬', '暖白光，柔和均勻'],
+    mat: { wall: '#efece6', ceil: '#f6f5f2', leaf: '#bda68b', jamb: '#a08d78', panel: '#d9cfc1', metal: '#43474a', main: '#4b5054', steel: '#a3a6a7', glass: '#cfe0e6' }, floor: {}, maps: {}, set: {}, colors: {}, rest: c => c,
+    light: { lamp: ['#ffe2c0', '#ffd3a2', '#ffdcb2'], gain: [1, 1, 1], day: [1, 1], fill: 1, tint: null, exposure: 1, shine: 1, warm: [1, .80, .59], glow: ['#ffe9cf', '#ffd6a3', '#ffe0b8'] } },
+  { id: 'dark', name: '深色奢華', chip: ['#5f5a55', '#58443a', '#b8925a'], about: ['深灰褐', '深胡桃人字拼地板、黑金大理石磚', '煙燻胡桃木、黑金石材、墨綠絨布、黃銅金屬', '琥珀色光，以檯燈與櫃內燈為主，明暗對比較強'],
+    mat: { wall: '#6b6560', ceil: '#a8a099', leaf: '#4b3a30', jamb: '#352b26', panel: '#5a534e', metal: '#262322', main: '#2b2422', steel: '#c09a5e', glass: '#707a82' },
+    floor: { wood: () => [herringbone('#66503f', .20, 17), [1.2, 1.2], Math.PI / 4, .42], deck: () => [planks('#453c36', .10, 29, 9, '10,8,6,.5'), [1.44, 2.88], 0, .5], tile: () => [stoneTex('#4b4846', '206,176,126', '#2f2d2c'), [1.2, 1.2], 0, .3], dark: () => [stoneTex('#262426', '214,176,112', '#171617'), [1.2, 1.2], 0, .26] },
+    maps: { oak: () => grainTex('#665040'), walnut: () => grainTex('#544135'), stone: () => stoneTex('#302d2f', '218,180,116'), dark: () => stoneTex('#1f1d1f', '206,170,110') },
+    set: { paint: { roughness: .5 }, black: { roughness: .3, metalness: .72 }, steel: { roughness: .26 }, fabric: { roughness: .82 }, stone: { roughness: .16 }, oak: { roughness: .42 }, walnut: { roughness: .4 } },
+    colors: { 'paint:#e5ddd0': '#57504a', 'paint:#e9e3d8': '#6a6059', 'paint:#5d4a39': '#c09a5e', 'paint:#3b3835': '#1b1918', 'paint:#2e2b28': '#1b1918', 'paint:#f2efe9': '#8d8379', 'paint:#f4f1ea': '#c09a5e', 'paint:#5b5c5d': '#38383a', 'paint:#5c6650': '#5a463a',
+      'black:#3a3c3e': '#c39a58', 'steel:#d9dbdc': '#d0a462', 'steel:#d9dbdd': '#8f8c89', 'fabric:#b8ab99': '#465650', 'fabric:#c1b5a4': '#4e605a', 'fabric:#6d7862': '#7d6353', 'fabric:#d9b48a': '#b79a6c', 'fabric:#e9e2d5': '#7d6f63', 'fabric:#ddd3c4': '#75675c', 'fabric:#4b5157': '#3a3431', 'fabric:#a89b88': '#86695a',
+      'fabric:#f4f1ea': '#e2d8ca', 'fabric:#e9e2d6': '#cfc2b1', 'fabric:#f6f3ed': '#e6ddd0', 'fabric:#66715c': '#465650', 'fabric:#a99a86': '#7d6252', 'fabric:#faf8f3': '#ece4d8', 'fabric:#cbbda9': '#b79a6c', 'fabric:#8fa08a': '#4a6a72', 'fabric:#c4b29a': '#7b6a5c',
+      'rug:#dccfbb': '#a89a88', 'rug:#a8957c': '#b59563', 'rug:#d9cdbc': '#9c8e7e', 'rug:#b3a289': '#b59563', 'rug:#8b8175': '#3a3531', 'rug:#c9d0bd': '#4f6c72', 'rug:#dfe3d6': '#a5b0ac', 'glowT:#fff1d8': '#cdb691' },
+    rest: c => c.multiply(new THREE.Color(.62, .55, .48)),
+    light: { lamp: ['#ffdcb6', '#ffca90', '#ffd6a4'], gain: [1.35, 2.0, 2.2], day: [1.28, 1.35], fill: 1.1, tint: ['#fff4e8', .6], exposure: 1.08, shine: 1.25, warm: [1, .82, .63], glow: ['#ffdcae', '#ffc98c', '#ffd49a'] } },
+];
+const ROLES = [...kit.roles.keys()], KEEP = /^(leaf|screen|ceramic|glass|paint:#(4b3b2e|7a6249))/, styleNow = { i: 1 };   // 植栽、螢幕、白色衛浴與盆土不變色
+{ const d = new Float32Array(ROLES.length * 4).fill(1), t = new THREE.DataTexture(d, ROLES.length, 1, THREE.RGBAFormat, THREE.FloatType); lampU.uPal.value = t; }
+const usual = Object.fromEntries(Object.entries(FM).filter(([k]) => k !== 'glass').map(([k, [m]]) => [k, { map: m.map, roughness: m.roughness, metalness: m.metalness }]));
+function dress(s) {                                                      // 每種風格的貼圖只在第一次使用時產生，之後重複使用
+  if (s.ready) return s.ready; const out = { floor: {}, maps: {} };
+  for (const k in FLOOR) { if (!s.floor[k]) { out.floor[k] = [FLOOR[k].map, FLOOR[k].rough]; continue; } const [t, [w, h], a, rough] = s.floor[k](), [u, v] = FLOOR[k].size, c = Math.cos(a), n = Math.sin(a); t.matrixAutoUpdate = false; t.matrix.set(u * c / w, v * n / w, 0, -u * n / h, v * c / h, 0, 0, 0, 1); out.floor[k] = [t, rough]; }
+  for (const k in s.maps) out.maps[k] = s.maps[k](); return s.ready = out;
+}
+function applyStyle(i) {
+  const s = STYLES[i], tex = dress(s); styleNow.i = i; Object.assign(mood, s.light); lampU.uWarm.value.set(...mood.warm);
+  for (const k in s.mat) MAT[k].color.set(s.mat[k]);
+  for (const k in FLOOR) { FLOOR[k].mat.map = tex.floor[k][0]; FLOOR[k].mat.roughness = tex.floor[k][1]; }
+  for (const k in usual) Object.assign(FM[k][0], usual[k], s.set[k], tex.maps[k] && { map: tex.maps[k] });
+  ['glowC', 'glowT', 'glowK'].forEach((k, n) => FM[k][0].emissive.set(mood.glow[n]));
+  ROLES.forEach((r, n) => { const base = r.slice(r.indexOf(':') + 1), c = s.colors[r] ? new THREE.Color(s.colors[r]) : KEEP.test(r) || base === '#ffffff' || /^(steel|black|glow)/.test(r) ? new THREE.Color(base) : s.rest(new THREE.Color(base)); lampU.uPal.value.image.data.set([c.r + .03, c.g + .03, c.b + .03], n * 4); });
+  lampU.uPal.value.needsUpdate = true; tintLamps(); for (const [m, own] of styled) m.visible = own === i;
+  bakeStale(); renderer.shadowMap.needsUpdate = true;                    // 造型略有不同，影子與燈光遮擋要重算一次
+}
+/* ───────── 7. 移動與碰撞 ───────── */
+const player = { x: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, y: CONFIG.eye };
+const R = CONFIG.body;
+function pushOut(p, b, r) {                                              // 圓對旋轉矩形（b.r 為圓形家具半徑）；回傳是否重疊
+  r += b.r || 0;
+  const dx = p.x - b.cx, dz = p.z - b.cz; let lx = dx * b.c + dz * b.s, lz = -dx * b.s + dz * b.c;
+  const ex = lx - clamp(lx, -b.hx, b.hx), ez = lz - clamp(lz, -b.hz, b.hz), d2 = ex * ex + ez * ez;
+  if (d2 >= r * r - 1e-9) return false;
+  if (d2 > 1e-10) { const d = Math.sqrt(d2), k = (r - d) / d; lx += ex * k; lz += ez * k; }
+  else if (b.hx - Math.abs(lx) < b.hz - Math.abs(lz)) lx = (lx < 0 ? -1 : 1) * (b.hx + r); else lz = (lz < 0 ? -1 : 1) * (b.hz + r);
+  p.x = b.cx + lx * b.c - lz * b.s; p.z = b.cz + lx * b.s + lz * b.c; return true;
+}
+const eachBody = f => { for (const b of statics) if (f(b)) return true; for (const d of doors) for (const b of d.bodies) if (f(b)) return true; return false; };
+const overlaps = (x, z, r = R - .004) => eachBody(b => pushOut({ x, z }, b, r));
+function move(dx, dz) {                                                  // 小步前進，避免高速穿牆
+  const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / .04));
+  for (let i = 0; i < n; i++) {
+    const p = { x: player.x + dx / n, z: player.z + dz / n };
+    for (let k = 0; k < 5; k++) { let any = false; eachBody(b => { any = pushOut(p, b, R) || any; }); if (!any) break; }
+    if (overlaps(p.x, p.z)) return;                                      // 卡在夾角時停在原位
+    player.x = p.x; player.z = p.z;
+  }
+}
+function goHome() { endGuide(); Object.assign(player, { x: X(PLAN.spawn.at[0]), z: Z(PLAN.spawn.at[1]), yaw: PLAN.spawn.yaw, pitch: -.03, vx: 0, vz: 0, y: CONFIG.eye }); keys.clear(); dirty = true; }
+const roomAt = (x, z) => { const px = PXX(x), py = PXY(z); return PLAN.rooms.find(r => r.zone.some(q => px >= q[0] && px < q[2] && py >= q[1] && py < q[3])); };
+
+function nearDoor() {
+  let best = null, score = 2; const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+  for (const d of doors) { const dx = d.at[0] - player.x, dz = d.at[1] - player.z, r = Math.hypot(dx, dz); if (r > 1.9) continue; const f = (dx * fx + dz * fz) / (r || 1); if (f < .35 && r > .5) continue; const s = r * (1.5 - f * .5); if (s < score) { score = s; best = d; } }
+  return best;
+}
+const toggle = d => { if (d) { d.goal = d.goal ? 0 : 1; d.blocked = false; dirty = true; } };
+function stepDoors(dt) {
+  let moved = false;
+  for (const d of doors) {
+    if (d.t === d.goal) { d.blocked = false; continue; }
+    const next = clamp(d.t + Math.sign(d.goal - d.t) * dt / .75, 0, 1);
+    d.blocked = d.pose(next).some(b => pushOut({ x: player.x, z: player.z }, b, R - .01));   // 人在門片路徑上就停住
+    if (d.blocked) continue;
+    d.t = next; d.apply(); moved = true;
+  }
+  return moved;
+}
+
+/* ───────── 8. 平面圖（與 3D 同一份格網） ───────── */
+const MAPBOX = [30, 28, 1174, 928], mapEl = $('map'), mapCanvas = mapEl.querySelector('canvas'); let mapBase, mapW = 0;
+const cmOf = r => [r[2] - r[0], r[3] - r[1]].map(v => Math.round(v * CONFIG.cmPerPx));
+function drawMapBase() {
+  const big = mapEl.classList.contains('big'), css = mapCanvas.clientWidth, dpr = Math.min(devicePixelRatio, 2);
+  mapW = css; mapCanvas.width = css * dpr; mapCanvas.height = css * dpr * (MAPBOX[3] - MAPBOX[1]) / (MAPBOX[2] - MAPBOX[0]);
+  mapBase = document.createElement('canvas'); mapBase.width = mapCanvas.width; mapBase.height = mapCanvas.height;
+  const g = mapBase.getContext('2d'), k = mapCanvas.width / (MAPBOX[2] - MAPBOX[0]); g.setTransform(k, 0, 0, k, -MAPBOX[0] * k, -MAPBOX[1] * k);
+  const cell = c => { const i = c % NX, j = c / NX | 0; const sx = v => Math.round((v - MAPBOX[0]) * k) / k + MAPBOX[0], sy = v => Math.round((v - MAPBOX[1]) * k) / k + MAPBOX[1];   // 對齊像素，格與格之間才沒有縫
+    g.fillRect(sx(gx[i]), sy(gy[j]), sx(gx[i + 1]) - sx(gx[i]), sy(gy[j + 1]) - sy(gy[j])); };
+  for (let c = 0; c < NX * NY; c++) if (floorOf[c] >= 0) { g.fillStyle = FLOOR[PLAN.floors[floorOf[c]].m].flat; cell(c); }
+  for (let c = 0; c < NX * NY; c++) if (mask[c] === FULL) { g.fillStyle = '#3b4145'; cell(c); } else if (kind[c] === 3) { g.fillStyle = '#9aa1a4'; cell(c); }
+  g.fillStyle = 'rgba(255,255,255,.5)'; g.strokeStyle = 'rgba(70,58,46,.55)'; g.lineWidth = big ? 1.2 : 3;
+  for (const f of fittings) { if (!f.solid) continue; const b = f.body; g.save(); g.translate(PXX(b.cx), PXY(b.cz)); g.rotate(Math.atan2(b.s, b.c)); g.beginPath(); b.r ? g.arc(0, 0, b.r / S, 0, 7) : g.rect(-b.hx / S, -b.hz / S, b.hx * 2 / S, b.hz * 2 / S); g.fill(); g.stroke(); g.restore(); }
+  for (const w of [...PLAN.windows, PLAN.balconyDoor]) { g.fillStyle = '#fff'; g.fillRect(w.r[0], w.r[1], w.r[2] - w.r[0], w.r[3] - w.r[1]); g.strokeStyle = '#2f7ea8'; g.lineWidth = 2.5; g.strokeRect(w.r[0], w.r[1], w.r[2] - w.r[0], w.r[3] - w.r[1]);
+    for (let i = 1; i < w.n; i++) { const ax = w.r[2] - w.r[0] > w.r[3] - w.r[1], u = ax ? w.r[0] + (w.r[2] - w.r[0]) * i / w.n : w.r[1] + (w.r[3] - w.r[1]) * i / w.n; g.beginPath(); ax ? (g.moveTo(u, w.r[1]), g.lineTo(u, w.r[3])) : (g.moveTo(w.r[0], u), g.lineTo(w.r[2], u)); g.stroke(); } }
+  g.fillStyle = '#9aa1a4'; const q = PLAN.railing; g.fillRect(q[0], q[1] + 3, q[2] - q[0], 3); const s = PLAN.screenGlass; g.fillStyle = '#2f7ea8'; g.fillRect(s[0], s[1], s[2] - s[0], s[3] - s[1]);
+  const md = PLAN.mainDoor; g.fillStyle = '#c4512f'; g.fillRect(md.r[0], md.leaf[0], 4, md.leaf[1] - md.leaf[0]);
+  if (big) { g.textAlign = 'center'; for (const r of PLAN.rooms) { const x = (r.dim[0] + r.dim[2]) / 2, y = (r.dim[1] + r.dim[3]) / 2, [a, b] = cmOf(r.dim), dark = r.name === '玄關', small = r.name === '儲藏室';
+    g.fillStyle = dark ? '#fff' : '#23282c'; g.font = `600 ${small ? 16 : 23}px "PingFang TC","Noto Sans TC",sans-serif`; g.fillText(r.name, x, y - 2); g.font = `${small ? 12 : 17}px "PingFang TC","Noto Sans TC",sans-serif`; g.fillText(`約 ${a}×${b}`, x, y + (small ? 14 : 20)); } }
+}
+function drawMap() {
+  if (mapEl.hidden) return; if (!mapBase || mapW !== mapCanvas.clientWidth) drawMapBase();
+  const g = mapCanvas.getContext('2d'), k = mapCanvas.width / (MAPBOX[2] - MAPBOX[0]); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, mapCanvas.width, mapCanvas.height); g.drawImage(mapBase, 0, 0); g.setTransform(k, 0, 0, k, -MAPBOX[0] * k, -MAPBOX[1] * k);
+  g.lineWidth = 4.5; g.strokeStyle = '#c4512f'; for (const d of doors) for (const b of d.bodies) { g.beginPath(); g.moveTo(PXX(b.cx - b.c * b.hx), PXY(b.cz - b.s * b.hx)); g.lineTo(PXX(b.cx + b.c * b.hx), PXY(b.cz + b.s * b.hx)); g.stroke(); }
+  const big = mapEl.classList.contains('big'), s = big ? 11 : 24, half = Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect), px = PXX(player.x), py = PXY(player.z);
+  if (guide.on) { g.lineJoin = 'round'; g.lineWidth = big ? 3 : 7; g.strokeStyle = 'rgba(47,126,168,.5)'; g.beginPath(); guide.route.pts.forEach((p, i) => { if (i % 4 === 0) g[i ? 'lineTo' : 'moveTo'](PXX(p[0]), PXY(p[1])); }); g.stroke(); }
+  g.save(); g.translate(px, py); g.rotate(-player.yaw - Math.PI / 2); const far = big ? 120 : 190, cone = g.createRadialGradient(0, 0, 0, 0, 0, far); cone.addColorStop(0, 'rgba(196,81,47,.62)'); cone.addColorStop(1, 'rgba(196,81,47,.10)');   // 圓點＝鏡頭位置，扇形＝觀看方向與視野
+  g.fillStyle = cone; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, far, -half, half); g.closePath(); g.fill(); g.fillStyle = '#c4512f'; g.strokeStyle = '#fff'; g.lineWidth = s / 4; g.beginPath(); g.arc(0, 0, s, 0, 7); g.fill(); g.stroke(); g.restore();
+}
+
+/* ───────── 9. 暫定尺寸表（直接由模型數值產生） ───────── */
+function buildDims() {
+  const cm = m => Math.round(m * 100), px = v => Math.round(v * CONFIG.cmPerPx), len = r => px(Math.max(r[2] - r[0], r[3] - r[1]));
+  const table = (head, rows) => `<table><tr>${head.map((h, i) => `<th class="${i ? 'n' : ''}">${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map((c, i) => `<td class="${i ? 'n' : ''}">${c}</td>`).join('')}</tr>`).join('')}</table>`;
+  const all = [...PLAN.rooms, ...PLAN.extraDims];
+  $('dims').innerHTML = `<button class="x" id="closedims">關閉</button><h2>暫定尺寸</h2>
+  <p>圖面沒有標註任何尺寸。以下是模型目前使用的假設值，單位為公分，不能用於施工或採購。</p>
+  <h3>比例基準</h3>${table(['項目', '數值'], [['圖上 1 像素', CONFIG.cmPerPx + ' cm'], ['整體外框 寬 × 深', `${px(1163 - 40)} × ${px(917 - 39)}`]])}
+  <h3>空間淨尺寸</h3>${table(['空間', '寬 × 深'], all.map(r => [r.name + (r.open ? '（開放，界線為名義值）' : ''), cmOf(r.dim).join(' × ')]))}
+  <h3>門</h3>${table(['位置', '型式', '洞口寬', '高'], [['大門（門片 ' + px(PLAN.mainDoor.leaf[1] - PLAN.mainDoor.leaf[0]) + '）', '平開', len(PLAN.mainDoor.r), cm(CONFIG.doorHead)], ...PLAN.swingDoors.map(d => [d.name, '平開', len(d.r), cm(CONFIG.doorHead)]), ...PLAN.slideDoors.map(d => [d.name, d.leaves.length > 1 ? d.leaves.length + ' 片推拉' : '收牆拉門', len(d.pass), cm(CONFIG.doorHead)]), [PLAN.balconyDoor.name, '3 片落地推拉', len(PLAN.balconyDoor.r), cm(CONFIG.windowHead)]])}
+  <h3>窗</h3>${table(['位置', '寬', '窗台', '窗頂'], PLAN.windows.map(w => [w.name + `（${w.n} 分割）`, len(w.r), cm(w.type === 'bath' ? CONFIG.bathSill : CONFIG.windowSill), cm(CONFIG.windowHead)]))}
+  <h3>高度與構造</h3>${table(['項目', '數值'], [['室內淨高', cm(CONFIG.ceiling)], ['外牆厚', '約 ' + px(11)], ['室內隔牆厚', '約 ' + px(7)], ['主臥床頭側雙層牆厚', '約 ' + px(15)], ['陽台女兒牆與格柵高', cm(CONFIG.parapet)], ['浴室、陽台地坪降低', cm(CONFIG.drop)], ['門片厚／門框寬', `${cm(CONFIG.leaf)}／${cm(CONFIG.jamb)}`], ['窗框寬', cm(CONFIG.frame)], ['地磚模矩', cm(CONFIG.tile)]])}
+  <h3>室內風格</h3>${table(['項目', ...STYLES.map(s => s.name)], ['牆面', '地板', '家具', '燈光'].map((n, i) => [n, ...STYLES.map(s => s.about[i])])).replace('<table>', '<table class="styles">')}
+  <h3>家具</h3>
+  <p>三種風格的家具位置與外框尺寸相同，只有材質和部分造型不同。</p>${table(['空間／家具', '寬 × 深 × 頂端離地'], fittings.filter(f => !f.hide).map(f => [f.room + '　' + f.name + (n => n > 1 ? `（${n} 件）` : '')(fittings.filter(q => q.room === f.room && q.name === f.name).length), [f.w, f.showD ?? f.d, f.h].map(v => +(v * 100).toFixed(1)).join(' × ')]))}
+  <h3>戶外環境（示意設定）</h3>
+  <p>圖面沒有樓層、基地或周邊資料。窗外的地面、植栽、步道燈與建築都是示意，不代表實際環境，也不是窗景預測。</p>${table(['項目', '示意值'], [['室內地坪高於戶外地面', cm(CONFIG.ground) + '（約三樓）'], ['樹木', `${TREES.length} 棵，高 ${cm(Math.min(...TREES.map(t => t[2])))}–${cm(Math.max(...TREES.map(t => t[2])))}`], ['灌木', SHRUBS.length + ' 叢'], ['步道燈與路燈', POSTS.length + ' 盞'], ['遠景建築', `${blocks.length} 棟，最近約 ${Math.floor(Math.min(...blocks.map(b => b.near)))} 公尺外`]])}
+  <h3>導覽設定</h3>${table(['項目', '數值'], [['人眼高度', cm(CONFIG.eye)], ['碰撞半徑', cm(CONFIG.body)], ['時間範圍', '12:00–21:00'], ['室內燈具', `${lamps.length} 處`], ['步行／加快速度', `${CONFIG.walk}／${CONFIG.run} m/s`], ['自動導覽', `${STOPS.length} 站，每站停留 ${STAY} 秒`]])}
+  <h3>房間面積</h3>
+  <p>只依已確認的尺寸計算，不使用上面的暫定值。確認尺寸後，填入程式開頭的 CONFIRMED 就會自動算出。</p>${table(['空間', '面積'], PLAN.rooms.map(r => [r.name, areaText(r.name)]))}
+  <h3>圖面沒有說明、暫時這樣做</h3><ul>
+    <li>平開門的鉸鏈側依把手位置推論，開啟方向一律往房間內；廚房陽台門往陽台開。</li>
+    <li>客廳落地門窗由左扇推向中扇。</li><li>儲藏室由左側進入，隔板做到天花。</li>
+    <li>廚房拉門左側的收納縫，由冰箱和電器高櫃夾住，和原圖一致。</li><li>廚房淨深約 ${px(882 - 711)} cm，放中島會不足以走動，改用四人餐桌和餐邊櫃。</li><li>公共浴室不放浴缸，改為淋浴；主浴的寬度剛好放得下 160 cm 浴缸。</li>
+    <li>健身房與書房之間的拉門夾縫，先用薄板封住。</li><li>玄關隔屏做到天花，中段為玻璃。</li>
+    <li>灰色地板帶只做材質分界，不架高。</li><li>沒有做梁和陽台頂蓋。浴室乾濕隔屏改為固定玻璃，留出開口進出。</li><li>圖面沒有指北。日照方向依主要窗戶的位置設定，由圖面上方偏左進入，不代表實際日照。</li><li>燈具位置、亮度與開燈時刻都是示意，不是照明設計。</li></ul>`;
+  $('closedims').onclick = () => showDims(false);
+}
+
+/* ───────── 10. 操作 ───────── */
+const keys = new Set(), lifted = new Set(); let dirty = true, started = false, drag = null, lockedAt = 0;
+const locked = () => document.pointerLockElement === canvas;
+const lock = () => { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* 不支援時改用拖曳環顧 */ } };
+const look = (dx, dy, k) => { player.yaw -= dx * k; player.pitch = clamp(player.pitch - dy * k, -1.35, 1.35); dirty = true; };
+const showDims = v => { $('dims').hidden = !v; if (v) { if (locked()) document.exitPointerLock(); $('closedims').focus(); } };
+const bigMap = v => { mapEl.classList.toggle('big', v); mapEl.title = v ? '點擊縮小' : '圓點是鏡頭位置，扇形是觀看方向。點擊放大平面圖'; mapBase = null; if (v && locked()) document.exitPointerLock(); dirty = true; };
+const hint = (message = '') => { $('hint').hidden = !started; $('hint').textContent = locked() ? 'WASD 移動　E 開關門　N 日夜　1 2 3 風格　G 導覽　Esc 放開滑鼠' : message + 'WASD 移動　點擊畫面鎖定滑鼠，或按住拖曳環顧'; };
+
+/* 日夜滑桿 */
+const slider = $('hour'), PHASES = [[14, '白天'], [CONFIG.startHour, '黃昏'], [20, '夜晚']];
+function setTime(t, goal = t) {
+  clock.t = clamp(t, clock.min, clock.max); clock.goal = goal; const on = applyTime(clock.t), m = Math.round(clock.t * 60), text = `${m / 60 | 0}:${String(m % 60).padStart(2, '0')}`, phase = clock.t < 16.5 ? '白天' : clock.t < 18 ? '黃昏' : clock.t < 19.4 ? '入夜' : '夜晚';
+  if (+slider.value !== clock.t) slider.value = clock.t; slider.setAttribute('aria-valuetext', `${text} ${phase}`); $('clock').textContent = text; $('phase').textContent = phase; document.querySelectorAll('#lamps span').forEach((s, i) => s.classList.toggle('on', on[i] > .05)); dirty = true;
+}
+const nextPhase = () => { const n = clock.goal < 16.5 ? 1 : clock.goal < 18 ? 2 : 0, t = PHASES[n][0]; if (matchMedia('(prefers-reduced-motion: reduce)').matches) setTime(t); else clock.goal = t; };
+/* 風格按鈕：不重建場景、不移動鏡頭；先留住目前畫面，再淡出到新風格 */
+const styleBar = $('styles'), mix = $('mix');
+styleBar.innerHTML = STYLES.map((s, i) => `<button title="按鍵 ${i + 1}"><i>${s.chip.map(c => `<span style="background:${c}"></span>`).join('')}</i>${s.name}</button>`).join('');
+const markStyle = () => [...styleBar.children].forEach((b, i) => b.setAttribute('aria-pressed', i === styleNow.i));
+function setStyle(i) {
+  if (i === styleNow.i || !STYLES[i]) return;
+  if (started && !matchMedia('(prefers-reduced-motion: reduce)').matches) { draw(camera); mix.width = canvas.width; mix.height = canvas.height; mix.getContext('2d').drawImage(canvas, 0, 0); mix.getAnimations().forEach(a => a.cancel()); mix.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450, easing: 'ease-in-out' }); }
+  applyStyle(i); setTime(clock.t, clock.goal); markStyle(); pace.n = pace.sum = 0; dirty = true;
+}
+[...styleBar.children].forEach((b, i) => b.onclick = () => { setStyle(i); b.blur(); }); markStyle();
+slider.min = clock.min; slider.max = clock.max; slider.oninput = () => setTime(+slider.value); slider.addEventListener('pointerup', () => slider.blur());
+$('nextphase').onclick = () => { nextPhase(); $('nextphase').blur(); };
+
+addEventListener('keydown', e => {
+  if (!started || e.metaKey || e.ctrlKey || e.altKey || (e.target === slider && /^(Arrow|Home|End|Page)/.test(e.code))) return;
+  if (guide.on) {                                                        // 導覽中：不接受移動與開關門，其餘按鍵照舊
+    if (e.repeat || /^(Key[WASDEG]|Arrow|Shift)/.test(e.code)) return;
+    if (e.code === 'Space') { if (e.target.tagName !== 'BUTTON') { e.preventDefault(); pauseGuide(); } return; }
+    if (e.code === 'Escape') { if (!$('dims').hidden || mapEl.classList.contains('big')) { showDims(false); bigMap(false); } else endGuide(); return; }
+  }
+  if (/^(Key[WASD]|Arrow|Shift)/.test(e.code)) { if (!$('dims').hidden && e.code.startsWith('Arrow')) return; keys.add(e.code); lifted.delete(e.code); if (e.code.startsWith('Arrow')) e.preventDefault(); return; }
+  if (e.repeat) return;
+  if (e.code === 'KeyE') toggle(nearDoor()); else if (e.code === 'KeyR') goHome(); else if (e.code === 'KeyG') startGuide(); else if (e.code === 'KeyN') nextPhase(); else if (e.code === 'KeyM') bigMap(!mapEl.classList.contains('big')); else if (e.code === 'KeyT') showDims($('dims').hidden); else if (/^(Digit|Numpad)[123]$/.test(e.code)) setStyle(+e.code.slice(-1) - 1);
+  else if (e.code === 'Escape') { showDims(false); bigMap(false); }
+});
+addEventListener('keyup', e => lifted.add(e.code));                      // 至少生效一個畫格，短按也會移動
+addEventListener('blur', () => keys.clear());
+document.addEventListener('visibilitychange', () => keys.clear());
+document.addEventListener('pointerlockchange', () => { hint(); drag = null; lockedAt = performance.now(); });
+document.addEventListener('mousemove', e => { if (locked() && performance.now() - lockedAt > 80) look(   // 略過鎖定瞬間的跳動
+  clamp(e.movementX, -200, 200), clamp(e.movementY, -200, 200), .0021); });
+canvas.addEventListener('pointerdown', e => { if (!started || e.button || (guide.on && !guide.paused)) return; if (locked()) { toggle(nearDoor()); return; } drag = { x: e.clientX, y: e.clientY, far: 0 }; canvas.setPointerCapture(e.pointerId); canvas.classList.add('dragging'); });
+canvas.addEventListener('pointermove', e => { if (!drag || locked()) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.far += Math.abs(dx) + Math.abs(dy); look(-dx, -dy, .0042); });
+canvas.addEventListener('pointerup', e => { canvas.classList.remove('dragging'); if (drag && drag.far < 5 && e.pointerType === 'mouse' && !guide.on) lock(); drag = null; });
+canvas.addEventListener('pointercancel', () => { drag = null; canvas.classList.remove('dragging'); });
+mapEl.onclick = () => bigMap(!mapEl.classList.contains('big'));
+$('home').onclick = () => { goHome(); bigMap(false); $('home').blur(); };
+$('plan').onclick = () => { bigMap(!mapEl.classList.contains('big')); $('plan').blur(); };
+$('showdims').onclick = () => showDims($('dims').hidden);
+$('alldoors').onclick = () => { const v = doors.some(d => !d.goal) ? 1 : 0; doors.forEach(d => d.goal = v); dirty = true; $('alldoors').blur(); };
+const enter = () => { started = true; $('start').hidden = true; for (const id of ['dot', 'room', 'bar', 'map', 'time']) $(id).hidden = false; hint(); dirty = true; };
+$('go').onclick = () => { enter(); lock(); }; $('gotour').onclick = () => { enter(); startGuide(); };
+const resize = () => { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.fov = camera.aspect < 1 ? 78 : 62; camera.updateProjectionMatrix(); mapBase = null; dirty = true; };
+addEventListener('resize', resize);
+
+/* ───────── 10b. 房間導覽 ─────────
+   路線不是手畫的：用和手動行走相同的碰撞體（牆、家具、打開後的門片）找出可通行的路，再修成平滑曲線。
+   行進時每一步仍做碰撞檢查；前方的門會先打開，門片完全停妥才通過。
+   面積只用 CONFIRMED 裡的已確認尺寸計算，沒有資料就顯示「待確認」，不會拿暫定尺寸代替。       */
+const STOPS = [                                                          // [房間, 停留位置, 看向哪裡, 俯仰角（弧度）]，位置為圖面像素座標；順序就是導覽順序
+  ['玄關', [994, 662], [948, 200], -.07], ['客廳', [940, 470], [1085, 215], -.12], ['書房', [764, 416], [752, 170], -.10], ['健身房', [612, 212], [470, 300], -.16], ['主臥', [268, 200], [400, 372], -.20],
+  ['主浴', [122, 422], [84, 250], -.24], ['小孩房', [434, 556], [290, 640], -.18], ['公共浴室', [572, 588], [659, 538], -.30], ['餐廳', [752, 470], [842, 640], -.16], ['廚房', [716, 742], [820, 886], -.20]];
+const STAY = 3, CRUISE = 1.15, TURN = 1.4, CLEAR = R + .02;               // 停留秒數、行進速度（公尺／秒）、轉身速度上限（弧度／秒）、路線離障礙物的最小距離
+const guide = { on: false, paused: false, mode: 'stay', route: null, i: 0, s: 0, v: 0, turn: 0, t: 0, stuck: 0 };
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+function gapAt(x, z, bodies) {                                            // 平面上一點到最近障礙物的距離，負值表示在障礙物內
+  let m = 9; for (const b of bodies) { const dx = x - b.cx, dz = z - b.cz, u = Math.abs(dx * b.c + dz * b.s) - b.hx, w = Math.abs(dz * b.c - dx * b.s) - b.hz, d = (u > 0 && w > 0 ? Math.hypot(u, w) : Math.max(u, w)) - (b.r || 0); if (d < m) m = d; } return m;
+}
+function areaText(name) {                                                 // 只接受已確認尺寸（公分）；缺漏或格式不符都視為資料不足
+  const q = CONFIRMED[name]; if (!Array.isArray(q) || !q.length || !q.every(r => Array.isArray(r) && r.length === 2 && r.every(v => Number.isFinite(v) && v > 0))) return '待確認';
+  const m2 = q.reduce((s, [w, d]) => s + w * d, 0) / 1e4; return `${m2.toFixed(1)} m²（${(m2 / 3.305785).toFixed(1)} 坪）`;
+}
+function planRoute() {
+  const bodies = [...statics, ...doors.flatMap(d => d.pose(1))], q = .06, x0 = X(gx[0]), z0 = Z(gy[0]), w = Math.ceil((X(gx[NX]) - x0) / q), h = Math.ceil((Z(gy[NY]) - z0) / q), cost = new Float32Array(w * h);
+  for (let k = 0; k < w * h; k++) { const g = gapAt(x0 + (k % w + .5) * q, z0 + ((k / w | 0) + .5) * q, bodies); cost[k] = g < CLEAR ? 0 : 1 + 6 * Math.max(0, .5 - g) ** 2 * 4; }     // 0 = 不可通行；越靠近障礙物成本越高，路線自然走在通道中間
+  const near = ([px, py]) => { const x = X(px), z = Z(py); let best = -1, d = 1; for (let k = 0; k < w * h; k++) if (cost[k]) { const e = Math.hypot(x0 + (k % w + .5) * q - x, z0 + ((k / w | 0) + .5) * q - z); if (e < d) { d = e; best = k; } } return best; };
+  const search = (from, to) => {                                          // A*：八方向，不切過牆角
+    const G = new Float32Array(w * h).fill(Infinity), prev = new Int32Array(w * h).fill(-1), heap = [[0, from]]; G[from] = 0; const tx = to % w, ty = to / w | 0, est = k => Math.hypot(k % w - tx, (k / w | 0) - ty);
+    const push = n => { let i = heap.push(n) - 1; while (i) { const p = i - 1 >> 1; if (heap[p][0] <= n[0]) break; heap[i] = heap[p]; i = p; } heap[i] = n; };
+    const pop = () => { const top = heap[0], n = heap.pop(); if (heap.length) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++; if (heap[c][0] >= n[0]) break; heap[i] = heap[c]; i = c; } heap[i] = n; } return top; };
+    while (heap.length) { const [f, k] = pop(); if (k === to) { const out = []; for (let p = to; p >= 0; p = prev[p]) out.push([x0 + (p % w + .5) * q, z0 + ((p / w | 0) + .5) * q]); return out.reverse(); } if (f > G[k] + est(k) + 1e-3) continue;
+      const a = k % w, b = k / w | 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { if (!i && !j || a + i < 0 || a + i >= w || b + j < 0 || b + j >= h) continue; const n = k + j * w + i; if (!cost[n] || !cost[k + i] || !cost[k + j * w]) continue; const g = G[k] + Math.hypot(i, j) * (cost[k] + cost[n]) / 2; if (g < G[n] - 1e-4) { G[n] = g; prev[n] = k; push([g + est(n), n]); } } }
+    return null; };
+  const spread = (pts, step) => { const out = [pts[0]]; let left = step; for (let i = 1; i < pts.length; i++) { let [ax, az] = pts[i - 1]; const [bx, bz] = pts[i]; let d = Math.hypot(bx - ax, bz - az); while (d >= left) { ax += (bx - ax) / d * left; az += (bz - az) / d * left; out.push([ax, az]); d -= left; left = step; } left -= d; } const e = pts[pts.length - 1], l = out[out.length - 1]; if (Math.hypot(e[0] - l[0], e[1] - l[1]) > 1e-4) out.push(e); return out; };
+  const smoothPath = pts => { const p = spread(pts, .08); for (let n = 0; n < 160; n++) for (let i = 1; i < p.length - 1; i++) { const a = p[i], b = [(a[0] + (p[i - 1][0] + p[i + 1][0]) / 2) / 2, (a[1] + (p[i - 1][1] + p[i + 1][1]) / 2) / 2]; if (gapAt(b[0], b[1], bodies) >= Math.min(.36, gapAt(a[0], a[1], bodies))) p[i] = b; } return spread(p, .03); };
+  const pts = [], stops = []; let at = -1;
+  for (const [name, p, see, tilt] of STOPS) { const k = near(p); if (k < 0) { console.warn('導覽略過（沒有可站立的位置）', name); continue; } const c = [x0 + (k % w + .5) * q, z0 + ((k / w | 0) + .5) * q];
+    if (at < 0) pts.push(c); else { const leg = search(at, k); if (!leg) { console.warn('導覽略過（沒有可通行的路）', name); continue; } const line = smoothPath(leg); if (line.some(v => gapAt(v[0], v[1], bodies) < R)) { console.warn('導覽略過（路線淨空不足）', name); continue; } pts.push(...line.slice(1)); }
+    at = k; stops.push({ name, tilt, n: pts.length - 1, yaw: Math.atan2(c[0] - X(see[0]), c[1] - Z(see[1])) }); }
+  const S1 = [0]; for (let i = 1; i < pts.length; i++) S1.push(S1[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); stops.forEach(s => s.s = S1[s.n]);
+  const gates = []; for (const d of doors) {                              // 路線會碰到關閉門片的門，記下必須等門片停妥的區段
+    const shut = d.pose(0); if (!pts.some(v => gapAt(v[0], v[1], shut) < R)) continue; const sweep = [...Array(11)].flatMap((_, n) => d.pose(n / 10 * .999)); let g = null;
+    pts.forEach((v, i) => { if (gapAt(v[0], v[1], sweep) < R + .03) { if (g) g.s1 = S1[i]; else gates.push(g = { door: d, s0: S1[i], s1: S1[i] }); } else g = null; }); }
+  return { pts, S: S1, stops, gates, length: S1[S1.length - 1] };
+}
+function along(s) { const r = guide.route; let a = 0, b = r.S.length - 1; while (b - a > 1) { const m = a + b >> 1; if (r.S[m] <= s) a = m; else b = m; } const f = clamp((s - r.S[a]) / (r.S[b] - r.S[a] || 1), 0, 1), p = r.pts[a], q = r.pts[b]; return [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f]; }
+function guideStep(dt) {
+  if (guide.paused) return; const g = guide, r = g.route, stop = r.stops[g.i], calm = matchMedia('(prefers-reduced-motion: reduce)').matches; let face = stop.yaw, tilt = stop.tilt;
+  if (g.mode === 'stay') {
+    g.t += dt; if (!calm) face += .10 * Math.sin((g.t / STAY - .5) * Math.PI);                                 // 停留時緩緩環顧
+    if (g.t >= STAY) { if (g.i === r.stops.length - 1) return endGuide('導覽結束。'); g.i++; g.mode = 'walk'; g.v = 0; }
+  } else {
+    let limit = stop.s; const left = stop.s - g.s, ahead = along(Math.min(stop.s, g.s + 1)), dx = ahead[0] - player.x, dz = ahead[1] - player.z;
+    if (Math.hypot(dx, dz) > .12) { const go = Math.atan2(-dx, -dz); face = go + wrap(stop.yaw - go) * smooth(1.7, .25, left); }
+    tilt = -.06 + (stop.tilt + .06) * smooth(1.7, .25, left);
+    for (const q of r.gates) if (g.s <= q.s1 && q.s0 < stop.s) { if (q.s0 - g.s < 1.6) q.door.goal = 1; if (q.door.t < 1) limit = Math.min(limit, Math.max(g.s, q.s0 - .02)); }
+    const way = along(Math.min(stop.s, g.s + .15)), off = Math.abs(wrap(Math.atan2(player.x - way[0], player.z - way[1]) - player.yaw)), want = Math.min(CRUISE * (.3 + .7 * Math.max(0, Math.cos(off))), Math.sqrt(2.2 * Math.max(0, limit - g.s)));
+    g.v += clamp(want - g.v, -4 * dt, 1.4 * dt); const s = Math.min(limit, g.s + Math.max(0, g.v) * dt), p = along(s);
+    if (s > g.s && overlaps(p[0], p[1])) { g.v = 0; g.stuck += dt; if (g.stuck > 4) return endGuide('路線受阻，導覽已停止。'); }                 // 門片或其他物件還在路上：停在原地等
+    else { if (s > g.s) { g.s = s; player.x = p[0]; player.z = p[1]; g.stuck = 0; dirty = true; } if (stop.s - g.s < .001) { g.mode = 'stay'; g.t = 0; g.v = 0; } }
+  }
+  const want = clamp(wrap(face - player.yaw) * 2.8, -TURN, TURN); g.turn += clamp(want - g.turn, -6 * dt, 6 * dt); const p = player.pitch + (tilt - player.pitch) * (1 - Math.exp(-dt * 2.5));
+  if (Math.abs(g.turn * dt) > 1e-6 || Math.abs(p - player.pitch) > 1e-5) { player.yaw += g.turn * dt; player.pitch = p; dirty = true; }
+}
+const fade = f => { const e = $('fade'); e.classList.add('on'); setTimeout(() => { f(); e.classList.remove('on'); }, 260); };
+let lastGuide = '', starting = false;
+function guideHud() {
+  if (!guide.on) return; const n = guide.route.stops.length, here = roomAt(player.x, player.z), name = here ? here.name : guide.route.stops[guide.i].name, stop = guide.route.stops[guide.i];
+  const text = [name, areaText(name), `第 ${guide.i + 1}／${n} 站　${guide.paused ? '已暫停' : guide.mode === 'stay' ? '停留中' : '前往' + stop.name}`]; if (text.join() === lastGuide) return; lastGuide = text.join();
+  $('tourroom').textContent = text[0]; $('tourarea').textContent = '面積　' + text[1]; $('tourstep').textContent = text[2]; $('tourpause').firstChild.textContent = guide.paused ? '繼續' : '暫停';
+}
+function startGuide() {
+  if (guide.on || starting) return; starting = true; if (locked()) document.exitPointerLock(); showDims(false); bigMap(false); keys.clear();
+  const go = () => { starting = false; guide.route ||= planRoute(); const r = guide.route, [x, z] = r.pts[0]; goHome(); player.x = x; player.z = z; Object.assign(guide, { on: true, paused: false, mode: 'stay', i: 0, s: 0, v: 0, turn: 0, t: 0, stuck: 0 }); document.body.classList.add('touring'); $('guide').hidden = false; lastGuide = ''; guideHud(); mapBase = null; dirty = true; };
+  if (Math.hypot(player.x - X(PLAN.spawn.at[0]), player.z - Z(PLAN.spawn.at[1])) < .3) go(); else fade(go);                                  // 從別處開始時，先淡出再回到入口
+}
+function endGuide(message = '導覽已結束。') { if (!guide.on) return; guide.on = guide.paused = false; document.body.classList.remove('touring'); $('guide').hidden = true; keys.clear(); lifted.clear(); player.vx = player.vz = 0; drag = null; hint(message); lastRoom = lastPrompt = undefined; mapBase = null; dirty = true; }
+const pauseGuide = () => { if (guide.on) { guide.paused = !guide.paused; guide.turn = 0; guide.v = 0; drag = null; guideHud(); dirty = true; } };
+$('tourbtn').onclick = () => { $('tourbtn').blur(); startGuide(); }; $('tourpause').onclick = () => { pauseGuide(); $('tourpause').blur(); }; $('tourend').onclick = () => { $('tourend').blur(); endGuide(); };
+
+/* ───────── 11. 主迴圈（畫面有變化才重繪） ───────── */
+function step(dt) {
+  if (guide.on) guideStep(dt); else {
+    const f = (keys.has('KeyW') || keys.has('ArrowUp')) - (keys.has('KeyS') || keys.has('ArrowDown')), s = (keys.has('KeyD') || keys.has('ArrowRight')) - (keys.has('KeyA') || keys.has('ArrowLeft'));
+    const n = Math.hypot(f, s) || 1, v = keys.has('ShiftLeft') || keys.has('ShiftRight') ? CONFIG.run : CONFIG.walk, sy = Math.sin(player.yaw), cy = Math.cos(player.yaw), e = 1 - Math.exp(-dt * 12);
+    player.vx += ((-sy * f + cy * s) / n * v - player.vx) * e; player.vz += ((-cy * f - sy * s) / n * v - player.vz) * e;
+    if (Math.hypot(player.vx, player.vz) > .01) { const x = player.x, z = player.z; move(player.vx * dt, player.vz * dt); if (Math.hypot(player.x - x, player.z - z) > 1e-5) dirty = true; } else player.vx = player.vz = 0;
+  }
+  lifted.forEach(k => keys.delete(k)); lifted.clear();
+  if (stepDoors(dt)) { renderer.shadowMap.needsUpdate = true; dirty = true; if (lampU.uOn.value.x > 0) bake(); }
+  if (clock.t !== clock.goal) setTime(clock.t + clamp(clock.goal - clock.t, -dt * 2.6, dt * 2.6), clock.goal);
+  const c = cellAt(PXX(player.x), PXY(player.z)), ground = c >= 0 && floorOf[c] >= 0 ? lvl(c) : player.y - CONFIG.eye, y = ground + CONFIG.eye;
+  if (Math.abs(y - player.y) > .0005) { player.y += (y - player.y) * (1 - Math.exp(-dt * 14)); dirty = true; }
+}
+let lastRoom, lastPrompt;
+function hud() {
+  guideHud();
+  const r = roomAt(player.x, player.z); if (r !== lastRoom) { lastRoom = r; $('room').firstChild.textContent = r ? r.name : ''; $('room').lastChild.textContent = r ? `${r.en}　暫定 ${cmOf(r.dim).join('×')} cm` : ''; }
+  const d = nearDoor(), md = !d && Math.hypot(X(1060) - player.x, Z(643) - player.z) < 1.1 && -Math.sin(player.yaw) > .6;
+  const text = d ? (d.blocked ? '門被擋住了，請退後一步' : `E　${d.goal ? '關閉' : '開啟'}　${d.name}`) : md ? '大門：導覽範圍到此為止' : '';
+  if (text !== lastPrompt) { lastPrompt = text; $('prompt').textContent = text; $('prompt').hidden = !text; }
+  $('alldoors').textContent = doors.some(q => !q.goal) ? '開啟所有門' : '關閉所有門';
+}
+/* 流暢度保險：連續移動時若畫格明顯變慢，逐級降低解析度；降了沒有改善就還原並停止調整 */
+const pace = { n: 0, sum: 0, before: 0, ratio: 0, done: false };
+function keepPace(ms) {
+  if (pace.done || ms > 250) { pace.n = pace.sum = 0; return; } pace.sum += ms; if (++pace.n < 45) return; const avg = pace.sum / pace.n; pace.n = pace.sum = 0;
+  if (pace.before) { if (avg > pace.before * .92) { renderer.setPixelRatio(pace.ratio); resize(); pace.done = true; return; } pace.before = 0; }
+  const r = renderer.getPixelRatio(); if (avg > 24 && r > .8) { pace.before = avg; pace.ratio = r; renderer.setPixelRatio(Math.max(.75, r * .75)); resize(); }
+}
+/* 先只畫深度，被牆擋住的房間就不必計算燈光 */
+const depthOnly = new THREE.MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }), seeThrough = [];
+scene.traverse(o => { if (o.isMesh && (o.material.transparent || o.material.side === THREE.BackSide || o.name === 'mirror')) seeThrough.push(o); });
+function draw(cam) {
+  const on = seeThrough.filter(o => o.visible); on.forEach(o => o.visible = false); scene.overrideMaterial = depthOnly; renderer.autoClear = true; renderer.render(scene, cam);
+  scene.overrideMaterial = null; on.forEach(o => o.visible = true); renderer.autoClear = false; renderer.render(scene, cam); renderer.autoClear = true;
+}
+let prev = performance.now(), drew = false;
+function frame(now) {
+  const gap = now - prev, dt = Math.min(.05, gap / 1000); prev = now; if (started && dirty && drew) keepPace(gap); drew = dirty; if (started) step(dt);
+  if (dirty) { dirty = false; camera.position.set(player.x, player.y, player.z); camera.rotation.set(player.pitch, player.yaw, 0); drawMirrors(); draw(camera); if (started) { hud(); drawMap(); } }
+  else if (started && (guide.on || doors.some(d => d.blocked))) hud();
+  requestAnimationFrame(frame);
+}
+buildDims(); goHome(); applyStyle(styleNow.i); setTime(CONFIG.startHour); resize(); renderer.shadowMap.needsUpdate = true;
+for (const q of mirrors) { camera.position.copy(q.p).addScaledVector(q.n, 1.2); camera.lookAt(q.p); drawMirrors(); draw(camera); }   // 載入時先畫一次鏡子，導覽途中第一次看到才不會停頓
+requestAnimationFrame(frame);
+$('go').disabled = $('gotour').disabled = false; $('gotour').textContent = '開始導覽'; $('status').textContent = '需要鍵盤和滑鼠。Three.js 已從網路載入。'; $('gotour').focus();
+setTimeout(() => { guide.route ||= planRoute(); }, 300);                // 先算好路線，按下按鈕時不必等待
+window.tour = { THREE, scene, camera, renderer, player, doors, statics, step, move, overlaps, roomAt, goHome, X, Z, PXX, PXY, PLAN, CONFIG, fittings, pushOut, lamps, lampU, lampStats, bake, clock, setTime, draw, hemi, pace, ceilingMesh, roofMesh, outdoorMesh, outU, blocks, TREES, SHRUBS, POSTS, guide, STOPS, CONFIRMED, planRoute, startGuide, endGuide, pauseGuide, areaText, gapAt, STYLES, styleNow, setStyle, styled, kit, building, sun, redraw: () => { dirty = true; } };
+</script>
+</body>
+</html>
