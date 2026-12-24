@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>室內 3D 導覽</title>
 <!--
   開啟方式：用 Chrome、Edge、Safari 或 Firefox 直接開啟這個檔案（可雙擊），不需要安裝或架設伺服器。
@@ -12,6 +12,8 @@
             （瀏覽器不允許雙擊開啟的頁面載入本機模組）。
   戶外環境：窗外的地面、植栽、天空與建築是示意設定，圖面沒有依據（見程式第 6d 節）。
   室內風格：右下角三個按鈕，或按 1、2、3。配色、貼圖與燈光設定都在程式第 6e 節的 STYLES。
+  手機操作：以手指操作的裝置會自動改用觸控版面：左下搖桿移動，拖動畫面環顧（見程式第 10c 節）。
+            畫質在「更多」裡選擇，各級內容在第 5 節的 QUALITY。
   房間導覽：按「開始導覽」。面積只依 CONFIRMED 裡的已確認尺寸計算，未填的房間顯示「待確認」。
   調整尺寸：改下方 CONFIG。所有尺寸目前都是暫定假設，不是測量值。
             家具用真實尺度並貼著牆線擺放；改動比例後，請重新確認通道與門扇淨空。
@@ -96,6 +98,72 @@
   @media (max-width:1080px){#prompt,#hint{left:calc(50vw - 28px);max-width:calc(100vw - 590px);width:max-content;white-space:normal;text-align:center}#prompt{bottom:96px}#guide kbd{display:none}}
   @media (max-width:940px){#room span{display:none}#map:not(.big){width:150px}#prompt,#hint{left:calc(50vw - 71px);max-width:calc(100vw - 500px)}#guide{left:190px}#guide>div{grid-template-columns:1fr 1fr}#tourstep{grid-column:1/-1}}
   @media (max-width:760px){#time{right:12px;width:calc(100vw - 194px)}#time kbd,#lamps{display:none}#bar{max-width:calc(100vw - 40px);top:72px}#bar kbd{display:none}#map{width:150px}#hint{display:none}#guide{left:20px;right:12px;bottom:200px}#prompt{left:50%;max-width:none;bottom:204px}#guide>div{grid-template-columns:1fr auto auto}#tourstep{grid-column:auto}}
+  /* ── 手機與平板（body.touch）：上方是房間資訊與小地圖，左下搖桿，右下按鈕；選單從下方打開時，搖桿與按鈕先收起來 ── */
+  #pad,#stick,#more,#timeclose,#tourstyle,.tap{display:none}
+  .touch{--l:max(12px,env(safe-area-inset-left));--r:max(12px,env(safe-area-inset-right));--t:max(12px,env(safe-area-inset-top));--b:max(14px,env(safe-area-inset-bottom));--side:min(400px,52vw);
+    touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
+  .touch kbd,.touch #dot,.touch #bar,.touch .desk{display:none}
+  .touch .tap{display:block}
+  .touch button{min-height:48px;padding:6px 8px;font-size:15px;line-height:1.3;touch-action:none}
+  .touch button:active{filter:brightness(.9)}
+  .touch #home:hover,.touch #gotour:hover{background:var(--mark)}
+  .touch #room{left:var(--l);top:var(--t);padding:7px 14px 8px;max-width:calc(100vw - var(--l) - var(--r) - 134px)}
+  .touch #room b{display:block;margin:0;line-height:1.35}.touch #room span{display:none}.touch #room span:last-child{display:block;font-size:12px;line-height:1.35}
+  .touch #map{width:124px;padding:6px}
+  .touch #map:not(.big){left:auto;right:var(--r);top:var(--t);bottom:auto}
+  .touch #map.big{width:min(96vw,calc((100vh - 64px)*1.24));width:min(96vw,calc((100dvh - 64px)*1.24));padding:10px}
+  .touch #map.big::after{content:"點一下平面圖即可縮小";display:block;text-align:center;font-size:13px;color:var(--soft);padding-top:4px}
+  .touch #stick{display:block;position:fixed;left:calc(var(--l) - 8px);bottom:calc(var(--b) - 10px);width:156px;height:156px;touch-action:none}
+  #stick svg{position:absolute;inset:12px;width:132px;height:132px;border-radius:50%;background:rgba(28,32,36,.42);box-shadow:0 0 0 1.5px rgba(255,255,255,.6);fill:none;stroke:#fff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+  #stick b{position:absolute;left:49px;top:49px;width:58px;height:58px;border-radius:50%;background:var(--paper);box-shadow:0 1px 5px rgba(20,24,28,.35)}
+  #stick.on b{background:#fff}#stick.fast b{background:var(--mark)}
+  .touch #pad{display:grid;position:fixed;right:calc(var(--r) - 6px);bottom:calc(var(--b) - 6px);width:min(216px,calc(100vw - var(--l) - var(--r) - 144px));grid-template-columns:1fr 1fr;gap:8px;padding:6px}
+  .touch #pad button{min-height:52px;padding:6px 2px}
+  .touch #door{grid-column:1/-1;min-height:58px;background:#23282c;color:#fff;font-weight:600;white-space:normal}
+  .touch #prompt,.touch #hint{left:auto;transform:none;max-width:none;white-space:normal;text-align:center;font-size:14px;line-height:1.45;padding:9px 14px}
+  .touch #prompt{right:var(--r);bottom:calc(var(--b) + 120px);width:min(204px,calc(100vw - var(--l) - var(--r) - 156px))}
+  .touch #hint{display:block;left:50%;transform:translateX(-50%);bottom:auto;top:calc(var(--t) + 118px);width:max-content;max-width:calc(100vw - 24px)}
+  .touch #time,.touch #more{position:fixed;left:var(--l);right:var(--r);bottom:var(--b);width:auto;padding:12px 14px;background:var(--paper);border-radius:10px;z-index:3;display:none}
+  .touch[data-sheet=time] #time,.touch[data-sheet=more] #more{display:block}
+  .touch[data-sheet=time] #pad,.touch[data-sheet=more] #pad,.touch[data-sheet=time] #stick,.touch[data-sheet=more] #stick,.touch[data-sheet=time] #prompt,.touch[data-sheet=more] #prompt{display:none}
+  .touch.mapbig #pad,.touch.mapbig #stick,.touch.mapbig #hint,.touch.mapbig #prompt,.touch.mapbig #room{display:none}
+  .touch #styles{gap:6px;margin:0 -4px 8px;padding-bottom:8px}.touch #styles button{min-height:62px;padding:8px 2px 6px;font-size:14px}.touch #styles i{height:20px}
+  .touch .top{display:flex;align-items:center;gap:8px}
+  .touch #nextphase,.touch #timeclose,.touch #moreclose{display:block;padding:6px 14px;border:1px solid var(--line);background:none}
+  .touch #timeclose,.touch #moreclose{background:var(--ink);border-color:var(--ink);color:#fff}
+  .touch #hour{height:44px;margin:2px 0 0}
+  .touch #hour::-webkit-slider-runnable-track{height:12px;border-radius:6px}.touch #hour::-webkit-slider-thumb{width:34px;height:34px;margin-top:-11px}
+  .touch #hour::-moz-range-track{height:12px;border-radius:6px}.touch #hour::-moz-range-thumb{width:30px;height:30px}
+  .touch #lamps{display:flex}.touch #time small{margin-top:4px}
+  #more .top b{font-size:18px;font-weight:600;margin-right:auto}
+  #more small{display:block;margin-top:8px;font-size:12px;line-height:1.45;color:var(--soft);min-height:35px}
+  #more p{margin:10px 0 4px;font-size:13px;color:var(--soft);line-height:1.4}
+  #tools,#quality{display:grid;gap:6px}#tools{grid-template-columns:repeat(3,1fr);margin-top:10px}#quality{grid-template-columns:repeat(4,1fr)}
+  .touch #tools button,.touch #quality button{padding:6px 2px;border:1.5px solid var(--line);font-size:14px;background:none}
+  .touch #quality [aria-pressed=true]{border-color:var(--ink);font-weight:600}
+  .touch #guide{left:var(--l);right:var(--r);bottom:var(--b)}
+  .touch #guide>div{width:min(520px,100%);grid-template-columns:repeat(3,1fr);border-radius:10px;padding:10px 14px 12px;gap:6px 8px}
+  .touch #tourstep{grid-column:1/-1}.touch #tourstyle{display:block}
+  .touch.touring #pad,.touch.touring #stick,.touch.touring #hint{display:none}
+  .touch[data-sheet=time] #guide{bottom:calc(var(--b) + var(--sheet) + 8px)}.touch[data-sheet=time] #guide button{display:none}
+  .touch.touring #map.big{top:calc((100vh - 160px)/2);top:calc((100dvh - 160px)/2);width:min(96vw,calc((100vh - 230px)*1.24));width:min(96vw,calc((100dvh - 230px)*1.24))}
+  .touch #dims{touch-action:pan-y;overscroll-behavior:contain;padding:var(--t) calc(var(--r) + 8px) calc(var(--b) + 20px) calc(var(--l) + 8px)}
+  .touch #dims .x{padding:6px 18px;top:0}
+  .touch #start{touch-action:pan-y;padding:var(--t) var(--r) var(--b) var(--l)}
+  .touch #start>div{width:min(560px,100%);padding:20px 22px}
+  .touch #start h1{font-size:23px;margin-bottom:6px}.touch #start p{font-size:14px;line-height:1.55;margin-bottom:12px}
+  .touch #start dl{gap:7px 14px;margin-bottom:16px;font-size:15px}.touch #start dt{font-weight:600}
+  .touch #start button{min-height:54px;padding:8px 24px;font-size:16px}.touch #start small{margin-top:10px}
+  @media (max-height:350px){.touch #more small{display:none}}
+  @media (max-height:420px){                                             /* 橫拿的小螢幕：開始按鈕排在操作說明前面，不必捲動 */
+    .touch #start>div{display:grid;grid-template-columns:1fr 1fr;gap:0 10px;padding:14px 22px}.touch #start :is(h1,p,dl,small){grid-column:1/-1}
+    .touch #start dl,.touch #start small{order:1}.touch #start dl{margin:14px 0 0}.touch #gotour{margin:0}
+  }
+  @media (min-width:560px){                                              /* 橫拿或平板：選單靠左，右側留給畫面 */
+    .touch #time,.touch #more{right:auto;width:var(--side)}
+    .touch[data-sheet=time] #guide{left:calc(var(--l) + var(--side) + 8px);bottom:var(--b)}
+    .touch #hint{top:var(--t);max-width:calc(100vw - var(--l) - var(--r) - 300px)}
+  }
 </style>
 </head>
 <body>
@@ -103,7 +171,7 @@
 <canvas id="mix" aria-hidden="true"></canvas>
 <div id="fade"></div>
 <div id="dot" hidden></div>
-<div id="room" hidden aria-live="polite"><b></b><span></span></div>
+<div id="room" hidden aria-live="polite"><b></b><span></span><span></span></div>
 <nav id="bar" hidden>
   <button id="tourbtn">開始導覽<kbd>G</kbd></button>
   <button id="home">返回入口<kbd>R</kbd></button>
@@ -114,7 +182,7 @@
 <div id="map" hidden title="圓點是鏡頭位置，扇形是觀看方向。點擊放大平面圖"><canvas></canvas></div>
 <section id="time" hidden aria-label="室內風格與日夜切換">
   <div id="styles" role="group" aria-label="室內風格"></div>
-  <div class="top"><b id="clock"></b><span id="phase"></span><button id="nextphase">切換日夜<kbd>N</kbd></button></div>
+  <div class="top"><b id="clock"></b><span id="phase"></span><button id="nextphase">切換日夜<kbd>N</kbd></button><button id="timeclose">完成</button></div>
   <input id="hour" type="range" min="12" max="21" step="any" aria-label="時刻">
   <div id="lamps"><span>天花燈</span><span>檯燈</span><span>櫃內燈</span></div>
   <small>窗外環境為示意設定，圖面沒有依據</small>
@@ -122,8 +190,16 @@
 <section id="guide" hidden aria-label="房間導覽"><div>
   <p aria-live="polite"><b id="tourroom"></b><span id="tourarea"></span></p>
   <span id="tourstep"></span>
-  <button id="tourpause">暫停<kbd>空白鍵</kbd></button><button id="tourend">結束導覽<kbd>Esc</kbd></button>
+  <button id="tourpause">暫停<kbd>空白鍵</kbd></button><button id="tourend">結束導覽<kbd>Esc</kbd></button><button id="tourstyle">風格光線</button>
 </div></section>
+<div id="stick" hidden role="img" aria-label="移動搖桿：往上推前進，往下推後退，往左右推平移"><svg viewBox="-66 -66 132 132"><path d="M-8-45 0-53 8-45M-8 45 0 53 8 45M-45-8-53 0-45 8M45-8 53 0 45 8"/></svg><b></b></div>
+<nav id="pad" hidden aria-label="常用功能"><button id="door" hidden></button><button id="stylebtn">風格光線</button><button id="morebtn">更多</button></nav>
+<section id="more" aria-label="更多功能">
+  <div class="top"><b>更多</b><button id="moreclose">關閉</button></div>
+  <div id="tools"></div>
+  <p>畫質</p><div id="quality" role="group" aria-label="畫質"></div>
+  <small id="qualitynote" aria-live="polite"></small>
+</section>
 <div id="prompt" hidden></div>
 <div id="hint" hidden></div>
 <aside id="dims" hidden aria-label="暫定尺寸"></aside>
@@ -131,13 +207,18 @@
   <h1>室內 3D 導覽</h1>
   <p>依平面圖建立的格局，加上家具，可切換三種室內風格。圖面沒有標註尺寸，模型中的尺寸全部是暫定假設。窗外的地面、植栽與建築是示意設定，圖面沒有依據。</p>
   <dl>
-    <dt><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dt><dd>移動，按住 <kbd>Shift</kbd> 加快</dd>
-    <dt>滑鼠</dt><dd>環顧四周，按 <kbd>Esc</kbd> 放開游標</dd>
-    <dt><kbd>E</kbd> 或點擊</dt><dd>開關面前的門</dd>
-    <dt><kbd>N</kbd> 或右下滑桿</dt><dd>切換白天、黃昏、夜晚</dd>
-    <dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>切換風格：現代白色、溫暖北歐、深色奢華</dd>
-    <dt><kbd>R</kbd></dt><dd>返回入口</dd>
-    <dt><kbd>G</kbd></dt><dd>自動導覽各房間，<kbd>空白鍵</kbd> 暫停，<kbd>Esc</kbd> 結束</dd>
+    <dt class="desk"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dt><dd class="desk">移動，按住 <kbd>Shift</kbd> 加快</dd>
+    <dt class="desk">滑鼠</dt><dd class="desk">環顧四周，按 <kbd>Esc</kbd> 放開游標</dd>
+    <dt class="desk"><kbd>E</kbd> 或點擊</dt><dd class="desk">開關面前的門</dd>
+    <dt class="desk"><kbd>N</kbd> 或右下滑桿</dt><dd class="desk">切換白天、黃昏、夜晚</dd>
+    <dt class="desk"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd class="desk">切換風格：現代白色、溫暖北歐、深色奢華</dd>
+    <dt class="desk"><kbd>R</kbd></dt><dd class="desk">返回入口</dd>
+    <dt class="desk"><kbd>G</kbd></dt><dd class="desk">自動導覽各房間，<kbd>空白鍵</kbd> 暫停，<kbd>Esc</kbd> 結束</dd>
+    <dt class="tap">左下搖桿</dt><dd class="tap">移動，推到圓圈外會加快</dd>
+    <dt class="tap">拖動畫面</dt><dd class="tap">環顧四周</dd>
+    <dt class="tap">開啟／關閉</dt><dd class="tap">走近門時，右下會出現按鈕</dd>
+    <dt class="tap">風格光線</dt><dd class="tap">切換三種風格與日夜</dd>
+    <dt class="tap">小地圖</dt><dd class="tap">點一下放大</dd>
   </dl>
   <button id="gotour" disabled>載入中…</button><button id="go" disabled>自由走動</button>
   <small id="status">正在載入 Three.js（需要網路）。</small>
@@ -382,6 +463,16 @@ function lightField() {
 /* ───────── 5. 載入 Three.js 與場景 ───────── */
 const $ = id => document.getElementById(id);
 const fail = msg => { $('gotour').textContent = '無法開始'; $('gotour').disabled = $('go').disabled = true; $('status').textContent = msg; };
+/* 主要以手指操作的裝置（手機、平板）。這類裝置在建模時就省略看不出來的小倒角、減少曲面分段，外形尺寸不變 */
+const coarse = matchMedia('(pointer: coarse)').matches;
+/* 畫質分級。ratio／pixels：解析度倍率與像素上限；shadow：陰影圖邊長；soft：柔邊陰影；lamps：每個像素最多計算幾盞燈；
+   mirror：鏡中畫面的解析度比例；bake：每個畫格最多重算幾盞燈的遮擋。桌面版固定用第一級，不設像素上限 */
+const QUALITY = [
+  { name: '清晰', ratio: 2, pixels: coarse ? 2.8e6 : Infinity, shadow: 2048, soft: 1, lamps: 12, mirror: .7, bake: coarse ? 6 : Infinity },
+  { name: '標準', ratio: 1.5, pixels: 1.4e6, shadow: 1024, soft: 1, lamps: 8, mirror: .55, bake: 3 },
+  { name: '流暢', ratio: 1, pixels: .8e6, shadow: 1024, soft: 0, lamps: 5, mirror: .45, bake: 2 },
+];
+const quality = { auto: true, start: coarse ? (navigator.deviceMemory <= 3 ? 2 : 1) : 0, level: 0, scale: 1, now: null }; quality.level = quality.start; quality.now = QUALITY[quality.level];
 let THREE;
 for (const url of THREE_SOURCES) { try { THREE = await import(url); break; } catch (e) { console.warn('Three.js 載入失敗', url, e); } }
 if (!THREE) { fail('Three.js 載入失敗。請確認網路連線後重新整理。'); throw new Error('three.js unavailable'); }
@@ -390,7 +481,7 @@ const canvas = $('view');
 let renderer;
 try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
 catch (e) { fail('瀏覽器無法啟用 WebGL。請開啟硬體加速，或改用其他瀏覽器。'); throw e; }
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, quality.now.ratio));
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 1.15;
 renderer.shadowMap.enabled = true;
@@ -407,7 +498,7 @@ fieldTex.magFilter = fieldTex.minFilter = THREE.LinearFilter; fieldTex.needsUpda
 
 // 在標準材質的間接光上乘入上面算出的明暗，並在牆角、牆腳和天花交界稍微壓暗
 const shadeU = { value: null }, shadeBox = { value: new THREE.Vector4() };   // 家具接觸陰影，見 6b
-const lampU = { uOn: { value: new THREE.Vector3() }, uDay: { value: new THREE.Vector2(.4, .4) }, uLamp: { value: null }, uIdx: { value: null }, uVis: { value: null }, uBounce: { value: null }, uAtlas: { value: 1 }, uWarm: { value: new THREE.Vector3(1, .80, .59) }, uPal: { value: null } };   // 室內燈，見 6c
+const lampU = { uOn: { value: new THREE.Vector3() }, uDay: { value: new THREE.Vector2(.4, .4) }, uLamp: { value: null }, uIdx: { value: null }, uVis: { value: null }, uBounce: { value: null }, uAtlas: { value: 1 }, uWarm: { value: new THREE.Vector3(1, .80, .59) }, uPal: { value: null }, uCap: { value: quality.now.lamps }, uSoft: { value: quality.now.soft } };   // 室內燈，見 6c；uCap、uSoft 為畫質設定
 function lit(mat) {
   mat.dithering = true;
   mat.onBeforeCompile = s => {
@@ -419,10 +510,13 @@ function lit(mat) {
       .replace('#include <color_vertex>', '#include <color_vertex>\n#ifdef USE_COLOR\nvColor=texelFetch(uPal, ivec2(int(color.x+.5), 0), 0).rgb;\n#endif')   // 家具頂點只記顏色編號，換風格時只換色票
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWP=(modelMatrix*vec4(transformed,1.)).xyz; vWN=normalize(mat3(modelMatrix)*objectNormal);');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform sampler2D uField; uniform vec4 uBox; uniform sampler2D uShade; uniform vec4 uShadeBox; uniform vec3 uOn; uniform vec2 uDay; uniform vec3 uWarm; uniform sampler2D uLamp, uIdx, uVis, uBounce; uniform float uAtlas;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform sampler2D uField; uniform vec4 uBox; uniform sampler2D uShade; uniform vec4 uShadeBox; uniform vec3 uOn; uniform vec2 uDay; uniform vec3 uWarm; uniform sampler2D uLamp, uIdx, uVis, uBounce; uniform float uAtlas; uniform int uCap;')
+      .replace('#include <shadowmap_pars_fragment>', THREE.ShaderChunk.shadowmap_pars_fragment.replace('float getShadow(', 'uniform float uSoft;\nfloat getShadow(').replace('if ( frustumTest ) {', `if ( frustumTest ) {
+        if (uSoft < .5) { vec2 t = shadowCoord.xy*shadowMapSize - .5, f = fract(t), e = 1./shadowMapSize; t = (floor(t) + .5)*e;   // 流暢畫質：只取 4 點
+          return mix(mix(texture2DCompare(shadowMap, t, shadowCoord.z), texture2DCompare(shadowMap, t + vec2(e.x, 0.), shadowCoord.z), f.x), mix(texture2DCompare(shadowMap, t + vec2(0., e.y), shadowCoord.z), texture2DCompare(shadowMap, t + e, shadowCoord.z), f.x), f.y); }`))
       .replace('#include <lights_fragment_begin>', `#include <lights_fragment_begin>
         if (uOn.x > .002) { vec2 lp = vWP.xz + vWN.xz*.12; ivec2 fs = textureSize(uField, 0), c = ivec2(clamp((lp - uBox.xy)/uBox.zw, 0., .9999)*vec2(fs)); bool ground = vWN.y > .9 && vWP.y < .03; IncidentLight ld; ld.visible = true;
-          for (int k = 0; k < 12; k++) {                                 // 這一格照得到的燈，最多 12 盞
+          for (int k = 0; k < 12; k++) { if (k >= uCap) break;           // 這一格照得到的燈，由強到弱，最多 12 盞
             int id = int(texelFetch(uIdx, c + ivec2(0, (k >> 2)*fs.y), 0)[k & 3]*255. + .5) - 1; if (id < 0) break;
             vec4 A = texelFetch(uLamp, ivec2(id, 0), 0), B = texelFetch(uLamp, ivec2(id, 1), 0); float on = B.w < .5 ? uOn.x : B.w < 1.5 ? uOn.y : uOn.z; if (on < .002) continue;
             vec3 L = A.xyz + B.xyz*clamp(dot(vWP - A.xyz, B.xyz)/max(dot(B.xyz, B.xyz), 1e-4), 0., 1.) - vWP; float d2 = dot(L, L), q = d2/(A.w*A.w); if (q >= 1.) continue; L /= sqrt(d2); float nl = dot(geometryNormal, (viewMatrix*vec4(L, 0.)).xyz); if (nl <= 0.) continue;
@@ -449,7 +543,7 @@ function shade(hex, k) { const n = parseInt(hex.slice(1), 16); return `rgb(${[n 
 function texture(size, draw) {
   const c = document.createElement('canvas'); c.width = c.height = size; draw(c.getContext('2d'), size);
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); return t;
+  t.anisotropy = Math.min(coarse ? 4 : 8, renderer.capabilities.getMaxAnisotropy()); return t;
 }
 function planks(base, vary, seed, cols, joint = '60,46,34,.34') {
   return texture(1024, (g, n) => {
@@ -656,8 +750,9 @@ const stoneTex = (base, vein, joint) => texture(1024, (g, n) => {
 const weaveTex = texture(256, (g, n) => { const r = rng(9); g.fillStyle = '#f3f3f3'; g.fillRect(0, 0, n, n); for (let y = 0; y < n; y += 4) for (let x = 0; x < n; x += 4) { const v = ((x + y) / 4 % 2 ? 236 : 252) - r() * 26 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x, y, 4, 4); } });
 
 // 供金屬、石材、陶瓷反射用的簡單室內環境（同樣由程式繪製）
-const envMap = (() => { const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d'), k = g.createLinearGradient(0, 0, 0, 128); [[0, '#fbf7f0'], [.42, '#d9d2c7'], [.56, '#a99c8b'], [1, '#6f5f4e']].forEach(([p, q]) => k.addColorStop(p, q)); g.fillStyle = k; g.fillRect(0, 0, 256, 128); g.fillStyle = '#ffffff'; g.fillRect(20, 36, 46, 26); g.fillRect(150, 34, 60, 30);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Scene(); s.add(new THREE.Mesh(new THREE.SphereGeometry(5, 32, 16), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, toneMapped: false }))); const p = new THREE.PMREMGenerator(renderer), e = p.fromScene(s, .02).texture; p.dispose(); return e; })();
+const makeEnv = () => { const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d'), k = g.createLinearGradient(0, 0, 0, 128); [[0, '#fbf7f0'], [.42, '#d9d2c7'], [.56, '#a99c8b'], [1, '#6f5f4e']].forEach(([p, q]) => k.addColorStop(p, q)); g.fillStyle = k; g.fillRect(0, 0, 256, 128); g.fillStyle = '#ffffff'; g.fillRect(20, 36, 46, 26); g.fillRect(150, 34, 60, 30);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Scene(); s.add(new THREE.Mesh(new THREE.SphereGeometry(5, 32, 16), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, toneMapped: false }))); const p = new THREE.PMREMGenerator(renderer), e = p.fromScene(s, .02).texture; p.dispose(); return e; };
+const envMap = makeEnv();
 
 const vc = (o, color = '#ffffff') => std(color, { vertexColors: true, ...o }), shiny = (o, i) => vc({ envMap, envMapIntensity: i, ...o });
 const FM = {                                                             // 材質 → [材質, 貼圖一個循環的公尺數]
@@ -694,14 +789,15 @@ class Kit {                                                              // 收�
   }
   box(mat, x0, x1, y0, y1, z0, z1, r = .004) {                           // 圓角方塊；r 為圓角半徑
     const t = this.target(mat); if (t.tex) this.off = [this.r(), this.r()];
-    const C = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2], h = [Math.abs(x1 - x0) / 2, Math.abs(y1 - y0) / 2, Math.abs(z1 - z0) / 2]; r = Math.min(r, ...h.map(v => v * .98));
-    const s = r < .012 ? 1 : r < .03 ? 2 : 3, grid = []; if (r > 0) { for (let i = 0; i <= s; i++) grid.push([-1, Math.tan((i / s - 1) * Math.PI / 4)]); for (let i = 0; i <= s; i++) grid.push([1, Math.tan(i / s * Math.PI / 4)]); } else grid.push([-1, 0], [1, 0]);
+    const C = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2], h = [Math.abs(x1 - x0) / 2, Math.abs(y1 - y0) / 2, Math.abs(z1 - z0) / 2]; r = Math.min(r, ...h.map(v => v * .98)); if (coarse && r < .008) r = 0;
+    const s = r < .012 ? 1 : r < .03 || coarse ? 2 : 3, grid = []; if (r > 0) { for (let i = 0; i <= s; i++) grid.push([-1, Math.tan((i / s - 1) * Math.PI / 4)]); for (let i = 0; i <= s; i++) grid.push([1, Math.tan(i / s * Math.PI / 4)]); } else grid.push([-1, 0], [1, 0]);
     for (let a = 0; a < 3; a++) for (const sg of [-1, 1]) { const b = (a + 1) % 3, c = (a + 2) % 3;
       const V = grid.map(gb => grid.map(gc => { const N = [0, 0, 0]; N[a] = sg; N[b] = gb[1]; N[c] = gc[1]; const l = Math.hypot(...N); N[0] /= l; N[1] /= l; N[2] /= l; const P = [...C]; P[a] += sg * (h[a] - r) + N[a] * r; P[b] += gb[0] * (h[b] - r) + N[b] * r; P[c] += gc[0] * (h[c] - r) + N[c] * r; return [P, N]; }));
       for (let i = 0; i < grid.length - 1; i++) for (let j = 0; j < grid.length - 1; j++) { const p = V[i][j], q = V[i + 1][j], w = V[i + 1][j + 1], y = V[i][j + 1]; this.tri(t, p[0], q[0], w[0], p[1], q[1], w[1]); this.tri(t, p[0], w[0], y[0], p[1], w[1], y[1]); } }
     return this;
   }
   cyl(mat, x, z, y0, y1, r0, r1 = r0, seg = 24) {
+    if (coarse) seg = Math.max(6, Math.round(seg * (Math.max(r0, r1) < .03 ? .5 : .7)));
     const t = this.target(mat); if (t.tex) this.off = [this.r(), this.r()]; const k = (r0 - r1) / (y1 - y0);
     for (let i = 0; i < seg; i++) { const a = i / seg * Math.PI * 2, b = (i + 1) / seg * Math.PI * 2, A = [Math.cos(a), Math.sin(a)], B = [Math.cos(b), Math.sin(b)], P = (d, r, y) => [x + d[0] * r, y, z + d[1] * r], N = d => { const l = Math.hypot(1, k); return [d[0] / l, k / l, d[1] / l]; };
       this.tri(t, P(A, r0, y0), P(B, r0, y0), P(B, r1, y1), N(A), N(B), N(B)); this.tri(t, P(A, r0, y0), P(B, r1, y1), P(A, r1, y1), N(A), N(B), N(A));
@@ -743,7 +839,7 @@ function drawMirrors() {
   if (!mirrors.length) return; camera.updateMatrixWorld(); const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)), size = renderer.getDrawingBufferSize(new THREE.Vector2());
   for (const q of mirrors) {
     const d = new THREE.Vector3().subVectors(camera.position, q.p); if (d.dot(q.n) <= .01 || d.length() > 6 || !fr.intersectsBox(q.box)) continue;
-    const w = Math.max(2, size.x * .7 | 0), h = Math.max(2, size.y * .7 | 0); if (!q.rt) q.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 }); else if (q.rt.width !== w || q.rt.height !== h) q.rt.setSize(w, h);
+    const part = quality.now.mirror, w = Math.max(2, size.x * part | 0), h = Math.max(2, size.y * part | 0); if (!q.rt) q.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 }); else if (q.rt.width !== w || q.rt.height !== h) q.rt.setSize(w, h);
     const flip = v => v.sub(q.n.clone().multiplyScalar(2 * v.dot(q.n))), c = q.cam, dir = flip(new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion)), at = flip(d.clone()).add(q.p);
     c.position.copy(at); c.up.copy(flip(new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion))); c.lookAt(at.clone().add(dir)); c.near = camera.near; c.far = camera.far; c.updateMatrixWorld(); c.projectionMatrix.copy(camera.projectionMatrix);
     q.m.material.uniforms.m.value.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse).multiply(q.m.matrixWorld);
@@ -980,15 +1076,15 @@ const bake = (() => {
       for (int i = 0; i < 8; i++) { float f = float(i) + .5; vec3 l = mix(a, b, f/8.) + vec3(cos(f*2.4), 0., sin(f*2.4))*r*sqrt(f/8.); v += vec2(ray(vec3(p.x, 1.2, p.y), l, false), ray(vec3(p.x, .02, p.y), l, true)); }
       gl_FragColor = vec4(v/8., 0., 1.); }` });
   lampU.uVis.value = atlas.texture;
-  const seen = doors.map(() => -1);
+  const seen = doors.map(() => -1), gap = l => Math.hypot(l.mid.x - player.x, l.mid.z - player.z);
   bakeStale = () => { seen.fill(-1); for (const l of lamps) l.baked = false; };
-  return () => {                                                         // 只重算受門片影響的燈
-    const moved = doors.filter((d, i) => { const m = seen[i] !== d.t; seen[i] = d.t; return m; }); if (!moved.length) return 0;
-    const todo = lamps.filter(l => !l.baked || moved.some(d => Math.hypot(d.at[0] - l.mid.x, d.at[1] - l.mid.z) < l.half + 1)), auto = renderer.autoClear, old = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha();
+  return () => {                                                         // 只重算受門片影響的燈；手機每個畫格限量，由近到遠
+    const moved = doors.filter((d, i) => { const m = seen[i] !== d.t; seen[i] = d.t; return m; }); for (const l of lamps) if (moved.some(d => Math.hypot(d.at[0] - l.mid.x, d.at[1] - l.mid.z) < l.half + 1)) l.baked = false;
+    const limit = quality.now.bake; let todo = lamps.filter(l => !l.baked); if (!todo.length) return 0; if (todo.length > limit) todo = todo.sort((a, b) => gap(a) - gap(b)).slice(0, limit); const auto = renderer.autoClear, old = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha();
     for (const [m, q] of same) q.visible = m.visible;
     for (const [m, q] of pairs) { m.updateWorldMatrix(true, false); q.matrix.copy(m.matrixWorld); }
-    renderer.setClearColor(0, 0); renderer.setRenderTarget(tops); renderer.clear(); renderer.autoClear = false; renderer.render(top, cam);
-    quad.material = join; renderer.setRenderTarget(occ); renderer.render(page, flat); quad.material = trace; atlas.scissorTest = true;
+    renderer.setClearColor(0, 0); renderer.autoClear = false; if (moved.length) { renderer.setRenderTarget(tops); renderer.clear(); renderer.render(top, cam); quad.material = join; renderer.setRenderTarget(occ); renderer.render(page, flat); }
+    quad.material = trace; atlas.scissorTest = true;
     for (const l of todo) { const i = lamps.indexOf(l), u = trace.uniforms, x = i % ATLAS * TILE, y = (i / ATLAS | 0) * TILE; u.a.value = l.a; u.b.value = l.b; u.mid.value = l.mid; u.r.value = l.r; u.half_.value = l.half; atlas.viewport.set(x, y, TILE, TILE); atlas.scissor.set(x, y, TILE, TILE); renderer.setRenderTarget(atlas); renderer.render(page, flat); l.baked = true; }
     renderer.setRenderTarget(null); renderer.autoClear = auto; renderer.setClearColor(old, alpha); return todo.length;
   };
@@ -1172,7 +1268,7 @@ function move(dx, dz) {                                                  // 小�
     player.x = p.x; player.z = p.z;
   }
 }
-function goHome() { endGuide(); Object.assign(player, { x: X(PLAN.spawn.at[0]), z: Z(PLAN.spawn.at[1]), yaw: PLAN.spawn.yaw, pitch: -.03, vx: 0, vz: 0, y: CONFIG.eye }); keys.clear(); dirty = true; }
+function goHome() { endGuide(); halt(); Object.assign(player, { x: X(PLAN.spawn.at[0]), z: Z(PLAN.spawn.at[1]), yaw: PLAN.spawn.yaw, pitch: -.03, vx: 0, vz: 0, y: CONFIG.eye }); dirty = true; }
 const roomAt = (x, z) => { const px = PXX(x), py = PXY(z); return PLAN.rooms.find(r => r.zone.some(q => px >= q[0] && px < q[2] && py >= q[1] && py < q[3])); };
 
 function nearDoor() {
@@ -1211,8 +1307,8 @@ function drawMapBase() {
     for (let i = 1; i < w.n; i++) { const ax = w.r[2] - w.r[0] > w.r[3] - w.r[1], u = ax ? w.r[0] + (w.r[2] - w.r[0]) * i / w.n : w.r[1] + (w.r[3] - w.r[1]) * i / w.n; g.beginPath(); ax ? (g.moveTo(u, w.r[1]), g.lineTo(u, w.r[3])) : (g.moveTo(w.r[0], u), g.lineTo(w.r[2], u)); g.stroke(); } }
   g.fillStyle = '#9aa1a4'; const q = PLAN.railing; g.fillRect(q[0], q[1] + 3, q[2] - q[0], 3); const s = PLAN.screenGlass; g.fillStyle = '#2f7ea8'; g.fillRect(s[0], s[1], s[2] - s[0], s[3] - s[1]);
   const md = PLAN.mainDoor; g.fillStyle = '#c4512f'; g.fillRect(md.r[0], md.leaf[0], 4, md.leaf[1] - md.leaf[0]);
-  if (big) { g.textAlign = 'center'; for (const r of PLAN.rooms) { const x = (r.dim[0] + r.dim[2]) / 2, y = (r.dim[1] + r.dim[3]) / 2, [a, b] = cmOf(r.dim), dark = r.name === '玄關', small = r.name === '儲藏室';
-    g.fillStyle = dark ? '#fff' : '#23282c'; g.font = `600 ${small ? 16 : 23}px "PingFang TC","Noto Sans TC",sans-serif`; g.fillText(r.name, x, y - 2); g.font = `${small ? 12 : 17}px "PingFang TC","Noto Sans TC",sans-serif`; g.fillText(`約 ${a}×${b}`, x, y + (small ? 14 : 20)); } }
+  if (big) { const u = css / (MAPBOX[2] - MAPBOX[0]), fs = touch ? Math.max(23, 10.5 / u) : 23, full = !touch || u * 17 > 9; g.textAlign = 'center'; for (const r of PLAN.rooms) { const x = (r.dim[0] + r.dim[2]) / 2, y = (r.dim[1] + r.dim[3]) / 2, [a, b] = cmOf(r.dim), dark = r.name === '玄關', small = r.name === '儲藏室';
+    g.fillStyle = dark ? '#fff' : '#23282c'; g.font = `600 ${fs * (small ? 16 / 23 : 1)}px "PingFang TC","Noto Sans TC",sans-serif`; g.fillText(r.name, x, y - 2 + (full ? 0 : fs * .4)); if (!full) continue; g.font = `${small ? 12 : 17}px "PingFang TC","Noto Sans TC",sans-serif`; g.fillText(`約 ${a}×${b}`, x, y + (small ? 14 : 20)); } }
 }
 function drawMap() {
   if (mapEl.hidden) return; if (!mapBase || mapW !== mapCanvas.clientWidth) drawMapBase();
@@ -1259,8 +1355,10 @@ const locked = () => document.pointerLockElement === canvas;
 const lock = () => { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* 不支援時改用拖曳環顧 */ } };
 const look = (dx, dy, k) => { player.yaw -= dx * k; player.pitch = clamp(player.pitch - dy * k, -1.35, 1.35); dirty = true; };
 const showDims = v => { $('dims').hidden = !v; if (v) { if (locked()) document.exitPointerLock(); $('closedims').focus(); } };
-const bigMap = v => { mapEl.classList.toggle('big', v); mapEl.title = v ? '點擊縮小' : '圓點是鏡頭位置，扇形是觀看方向。點擊放大平面圖'; mapBase = null; if (v && locked()) document.exitPointerLock(); dirty = true; };
-const hint = (message = '') => { $('hint').hidden = !started; $('hint').textContent = locked() ? 'WASD 移動　E 開關門　N 日夜　1 2 3 風格　G 導覽　Esc 放開滑鼠' : message + 'WASD 移動　點擊畫面鎖定滑鼠，或按住拖曳環顧'; };
+const bigMap = v => { mapEl.classList.toggle('big', v); mapEl.title = v ? '點擊縮小' : '圓點是鏡頭位置，扇形是觀看方向。點擊放大平面圖'; mapBase = null; document.body.classList.toggle('mapbig', v); if (v && touch) halt(); if (v && locked()) document.exitPointerLock(); dirty = true; };
+const hint = (message = '') => { $('hint').hidden = !started; clearTimeout(hintTimer);
+  if (touch) { $('hint').textContent = message + '左下搖桿移動，拖動畫面環顧'; hintTimer = setTimeout(() => { $('hint').hidden = true; }, 6000); return; }
+  $('hint').textContent = locked() ? 'WASD 移動　E 開關門　N 日夜　1 2 3 風格　G 導覽　Esc 放開滑鼠' : message + 'WASD 移動　點擊畫面鎖定滑鼠，或按住拖曳環顧'; };
 
 /* 日夜滑桿 */
 const slider = $('hour'), PHASES = [[14, '白天'], [CONFIG.startHour, '黃昏'], [20, '夜晚']];
@@ -1287,33 +1385,84 @@ addEventListener('keydown', e => {
   if (guide.on) {                                                        // 導覽中：不接受移動與開關門，其餘按鍵照舊
     if (e.repeat || /^(Key[WASDEG]|Arrow|Shift)/.test(e.code)) return;
     if (e.code === 'Space') { if (e.target.tagName !== 'BUTTON') { e.preventDefault(); pauseGuide(); } return; }
-    if (e.code === 'Escape') { if (!$('dims').hidden || mapEl.classList.contains('big')) { showDims(false); bigMap(false); } else endGuide(); return; }
+    if (e.code === 'Escape') { if (!$('dims').hidden || mapEl.classList.contains('big') || document.body.dataset.sheet) { showDims(false); bigMap(false); openSheet(''); } else endGuide(); return; }
   }
   if (/^(Key[WASD]|Arrow|Shift)/.test(e.code)) { if (!$('dims').hidden && e.code.startsWith('Arrow')) return; keys.add(e.code); lifted.delete(e.code); if (e.code.startsWith('Arrow')) e.preventDefault(); return; }
   if (e.repeat) return;
   if (e.code === 'KeyE') toggle(nearDoor()); else if (e.code === 'KeyR') goHome(); else if (e.code === 'KeyG') startGuide(); else if (e.code === 'KeyN') nextPhase(); else if (e.code === 'KeyM') bigMap(!mapEl.classList.contains('big')); else if (e.code === 'KeyT') showDims($('dims').hidden); else if (/^(Digit|Numpad)[123]$/.test(e.code)) setStyle(+e.code.slice(-1) - 1);
-  else if (e.code === 'Escape') { showDims(false); bigMap(false); }
+  else if (e.code === 'Escape') { showDims(false); bigMap(false); openSheet(''); }
 });
 addEventListener('keyup', e => lifted.add(e.code));                      // 至少生效一個畫格，短按也會移動
-addEventListener('blur', () => keys.clear());
-document.addEventListener('visibilitychange', () => keys.clear());
+addEventListener('blur', () => halt());
+document.addEventListener('visibilitychange', () => halt());
 document.addEventListener('pointerlockchange', () => { hint(); drag = null; lockedAt = performance.now(); });
 document.addEventListener('mousemove', e => { if (locked() && performance.now() - lockedAt > 80) look(   // 略過鎖定瞬間的跳動
   clamp(e.movementX, -200, 200), clamp(e.movementY, -200, 200), .0021); });
-canvas.addEventListener('pointerdown', e => { if (!started || e.button || (guide.on && !guide.paused)) return; if (locked()) { toggle(nearDoor()); return; } drag = { x: e.clientX, y: e.clientY, far: 0 }; canvas.setPointerCapture(e.pointerId); canvas.classList.add('dragging'); });
-canvas.addEventListener('pointermove', e => { if (!drag || locked()) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.far += Math.abs(dx) + Math.abs(dy); look(-dx, -dy, .0042); });
-canvas.addEventListener('pointerup', e => { canvas.classList.remove('dragging'); if (drag && drag.far < 5 && e.pointerType === 'mouse' && !guide.on) lock(); drag = null; });
-canvas.addEventListener('pointercancel', () => { drag = null; canvas.classList.remove('dragging'); });
+canvas.addEventListener('pointerdown', e => { if (!started || e.button || (guide.on && !guide.paused)) return; if (locked()) { toggle(nearDoor()); return; }
+  if (held.size || (drag && !e.isPrimary)) return; if (e.pointerType === 'touch') useTouch(true); else if (!coarse) useTouch(false);   // 正在操作介面，或已有一根手指在環顧
+  if (touch && mapEl.classList.contains('big')) { bigMap(false); return; } drag = { id: e.pointerId, x: e.clientX, y: e.clientY, far: 0 }; canvas.setPointerCapture(e.pointerId); canvas.classList.add('dragging'); });
+canvas.addEventListener('pointermove', e => { if (!drag || drag.id !== e.pointerId || locked()) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.far += Math.abs(dx) + Math.abs(dy); look(-dx, -dy, .0042); });
+canvas.addEventListener('pointerup', e => { if (drag && drag.id !== e.pointerId) return; canvas.classList.remove('dragging'); if (drag && drag.far < 5 && e.pointerType === 'mouse' && !guide.on) lock(); drag = null; });
+canvas.addEventListener('pointercancel', e => { if (!drag || drag.id === e.pointerId) stopLook(); });
 mapEl.onclick = () => bigMap(!mapEl.classList.contains('big'));
 $('home').onclick = () => { goHome(); bigMap(false); $('home').blur(); };
 $('plan').onclick = () => { bigMap(!mapEl.classList.contains('big')); $('plan').blur(); };
 $('showdims').onclick = () => showDims($('dims').hidden);
 $('alldoors').onclick = () => { const v = doors.some(d => !d.goal) ? 1 : 0; doors.forEach(d => d.goal = v); dirty = true; $('alldoors').blur(); };
-const enter = () => { started = true; $('start').hidden = true; for (const id of ['dot', 'room', 'bar', 'map', 'time']) $(id).hidden = false; hint(); dirty = true; };
-$('go').onclick = () => { enter(); lock(); }; $('gotour').onclick = () => { enter(); startGuide(); };
-const resize = () => { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.fov = camera.aspect < 1 ? 78 : 62; camera.updateProjectionMatrix(); mapBase = null; dirty = true; };
-addEventListener('resize', resize);
+const enter = () => { started = true; $('start').hidden = true; for (const id of ['dot', 'room', 'bar', 'map', 'time', 'pad', 'stick']) $(id).hidden = false; hint(); dirty = true; };
+$('go').onclick = e => { if (e.pointerType === 'touch') useTouch(true); enter(); if (!touch) lock(); }; $('gotour').onclick = e => { if (e.pointerType === 'touch') useTouch(true); enter(); startGuide(); };
+const resize = () => { const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, q = quality.now, base = Math.min(devicePixelRatio, q.ratio, Math.sqrt(q.pixels / (w * h)));
+  renderer.setPixelRatio(Math.max(Math.min(.75, base), base * quality.scale)); renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = camera.aspect < 1 ? 78 : 62; camera.updateProjectionMatrix(); mapBase = null; dirty = true; };
+addEventListener('resize', () => { resize(); if (document.body.dataset.sheet) openSheet(document.body.dataset.sheet); });
 
+/* ───────── 10c. 手機與平板操作 ─────────
+   搖桿、按鈕、選單各自接收手指；只有直接按在 3D 畫面上的那根手指會轉動鏡頭。
+   按著按鈕、滑桿或選單時不接受環顧；搖桿例外，可以一手移動、一手環顧。
+   桌面版的按鈕不重做，只是在切換到觸控版面時移到右下角與「更多」選單裡。                */
+const held = new Set(), stick = { id: null, f: 0, s: 0 }, stickEl = $('stick'), knob = stickEl.querySelector('b'), STICK = 66;   // STICK：搖桿半徑（CSS 像素）
+let touch = false, hintTimer = 0;
+function freeStick() { stick.id = null; stick.f = stick.s = 0; knob.style.transform = ''; stickEl.classList.remove('on', 'fast'); }
+const halt = () => { keys.clear(); freeStick(); };
+function aimStick(e) {                                                   // 推多遠走多快；手指超出圓圈約半個半徑後改為快走
+  const q = stickEl.getBoundingClientRect(), x = e.clientX - q.left - q.width / 2, y = e.clientY - q.top - q.height / 2, d = Math.hypot(x, y) || 1, far = d / STICK, k = Math.min(d, STICK) / d;
+  const v = far < .18 ? 0 : far > 1.5 ? 2.6 : CONFIG.walk * (.35 + .65 * Math.min(1, (far - .18) / .72)); stick.f = -y / d * v; stick.s = x / d * v;
+  knob.style.transform = `translate(${x * k}px,${y * k}px)`; stickEl.classList.toggle('fast', far > 1.5); dirty = true;
+}
+stickEl.addEventListener('pointerdown', e => { if (!started || guide.on || (stick.id !== null && !e.isPrimary)) return; stick.id = e.pointerId; stickEl.setPointerCapture(e.pointerId); stickEl.classList.add('on'); aimStick(e); });
+stickEl.addEventListener('pointermove', e => { if (e.pointerId === stick.id) aimStick(e); });
+for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) stickEl.addEventListener(n, e => { if (e.pointerId === stick.id) freeStick(); });
+
+const stopLook = () => { drag = null; canvas.classList.remove('dragging'); };
+addEventListener('pointerdown', e => {                                   // 先於各元件執行：記下正在操作介面的手指
+  if (e.isPrimary) held.clear(); if (e.target === canvas || stickEl.contains(e.target)) return; held.add(e.pointerId); stopLook();
+}, true);
+for (const n of ['pointerup', 'pointercancel']) addEventListener(n, e => held.delete(e.pointerId), true);
+document.addEventListener('contextmenu', e => { if (touch && !$('dims').contains(e.target)) e.preventDefault(); });   // 長按不跳出選單
+
+function openSheet(name) {                                               // '' 關閉、'time' 風格與光線、'more' 更多
+  const b = document.body; b.dataset.sheet = name; if (name) { halt(); if (mapEl.classList.contains('big')) bigMap(false); b.style.setProperty('--sheet', $(name).offsetHeight + 'px'); }
+  for (const [id, s] of [['stylebtn', 'time'], ['tourstyle', 'time'], ['morebtn', 'more']]) $(id).setAttribute('aria-expanded', name === s);
+}
+for (const [id, s] of [['stylebtn', 'time'], ['tourstyle', 'time'], ['morebtn', 'more'], ['timeclose', ''], ['moreclose', '']]) $(id).onclick = () => { openSheet(s); $(id).blur(); };
+$('tools').addEventListener('click', () => openSheet(''));
+$('door').onclick = () => { toggle(nearDoor()); $('door').blur(); };
+
+function useTouch(v) {
+  if (touch === v) return; touch = v; document.body.classList.toggle('touch', v); openSheet('');
+  if (v) { $('stylebtn').before($('tourbtn')); $('morebtn').before($('home')); $('tools').append($('alldoors'), $('plan'), $('showdims')); }
+  else $('bar').append($('tourbtn'), $('home'), $('alldoors'), $('plan'), $('showdims'));
+  freeStick(); lastPrompt = undefined; mapBase = null; dirty = true; if (started) hint();
+}
+
+/* 畫質：手機預設「自動」，由「標準」開始，連續移動時若變慢就降一級；也可以自己固定 */
+function setQuality(level) {
+  const q = quality.now = QUALITY[quality.level = level], m = sun.shadow.mapSize; quality.scale = 1; lampU.uCap.value = q.lamps; lampU.uSoft.value = q.soft;
+  if (m.x !== q.shadow) { m.set(q.shadow, q.shadow); sun.shadow.normalBias = .028 * 2048 / q.shadow; if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } renderer.shadowMap.needsUpdate = true; }
+  resize(); markQuality();
+}
+const qualityBar = $('quality'); qualityBar.innerHTML = ['自動', ...QUALITY.map(q => q.name)].map(n => `<button>${n}</button>`).join('');
+const markQuality = () => { [...qualityBar.children].forEach((b, i) => b.setAttribute('aria-pressed', i === (quality.auto ? 0 : quality.level + 1))); $('qualitynote').textContent = quality.auto ? `目前使用「${quality.now.name}」。畫面變慢時會自動降低解析度、陰影與燈光細節。` : '已固定畫質，不會自動調整。'; };
+[...qualityBar.children].forEach((b, i) => b.onclick = () => { quality.auto = !i; Object.assign(pace, { n: 0, sum: 0, before: 0, done: !!i }); setQuality(i ? i - 1 : quality.start); b.blur(); });
 /* ───────── 10b. 房間導覽 ─────────
    路線不是手畫的：用和手動行走相同的碰撞體（牆、家具、打開後的門片）找出可通行的路，再修成平滑曲線。
    行進時每一步仍做碰撞檢查；前方的門會先打開，門片完全停妥才通過。
@@ -1381,11 +1530,11 @@ function guideHud() {
   $('tourroom').textContent = text[0]; $('tourarea').textContent = '面積　' + text[1]; $('tourstep').textContent = text[2]; $('tourpause').firstChild.textContent = guide.paused ? '繼續' : '暫停';
 }
 function startGuide() {
-  if (guide.on || starting) return; starting = true; if (locked()) document.exitPointerLock(); showDims(false); bigMap(false); keys.clear();
+  if (guide.on || starting) return; starting = true; if (locked()) document.exitPointerLock(); showDims(false); bigMap(false); openSheet(''); halt();
   const go = () => { starting = false; guide.route ||= planRoute(); const r = guide.route, [x, z] = r.pts[0]; goHome(); player.x = x; player.z = z; Object.assign(guide, { on: true, paused: false, mode: 'stay', i: 0, s: 0, v: 0, turn: 0, t: 0, stuck: 0 }); document.body.classList.add('touring'); $('guide').hidden = false; lastGuide = ''; guideHud(); mapBase = null; dirty = true; };
   if (Math.hypot(player.x - X(PLAN.spawn.at[0]), player.z - Z(PLAN.spawn.at[1])) < .3) go(); else fade(go);                                  // 從別處開始時，先淡出再回到入口
 }
-function endGuide(message = '導覽已結束。') { if (!guide.on) return; guide.on = guide.paused = false; document.body.classList.remove('touring'); $('guide').hidden = true; keys.clear(); lifted.clear(); player.vx = player.vz = 0; drag = null; hint(message); lastRoom = lastPrompt = undefined; mapBase = null; dirty = true; }
+function endGuide(message = '導覽已結束。') { if (!guide.on) return; guide.on = guide.paused = false; document.body.classList.remove('touring'); $('guide').hidden = true; halt(); lifted.clear(); player.vx = player.vz = 0; drag = null; hint(message); lastRoom = lastPrompt = undefined; mapBase = null; dirty = true; }
 const pauseGuide = () => { if (guide.on) { guide.paused = !guide.paused; guide.turn = 0; guide.v = 0; drag = null; guideHud(); dirty = true; } };
 $('tourbtn').onclick = () => { $('tourbtn').blur(); startGuide(); }; $('tourpause').onclick = () => { pauseGuide(); $('tourpause').blur(); }; $('tourend').onclick = () => { $('tourend').blur(); endGuide(); };
 
@@ -1394,11 +1543,13 @@ function step(dt) {
   if (guide.on) guideStep(dt); else {
     const f = (keys.has('KeyW') || keys.has('ArrowUp')) - (keys.has('KeyS') || keys.has('ArrowDown')), s = (keys.has('KeyD') || keys.has('ArrowRight')) - (keys.has('KeyA') || keys.has('ArrowLeft'));
     const n = Math.hypot(f, s) || 1, v = keys.has('ShiftLeft') || keys.has('ShiftRight') ? CONFIG.run : CONFIG.walk, sy = Math.sin(player.yaw), cy = Math.cos(player.yaw), e = 1 - Math.exp(-dt * 12);
-    player.vx += ((-sy * f + cy * s) / n * v - player.vx) * e; player.vz += ((-cy * f - sy * s) / n * v - player.vz) * e;
+    const F = f / n * v + stick.f, W = s / n * v + stick.s;                     // 鍵盤與搖桿合併，單位為公尺／秒
+    player.vx += (-sy * F + cy * W - player.vx) * e; player.vz += (-cy * F - sy * W - player.vz) * e;
     if (Math.hypot(player.vx, player.vz) > .01) { const x = player.x, z = player.z; move(player.vx * dt, player.vz * dt); if (Math.hypot(player.x - x, player.z - z) > 1e-5) dirty = true; } else player.vx = player.vz = 0;
   }
   lifted.forEach(k => keys.delete(k)); lifted.clear();
   if (stepDoors(dt)) { renderer.shadowMap.needsUpdate = true; dirty = true; if (lampU.uOn.value.x > 0) bake(); }
+  else if (lampU.uOn.value.x > 0 && lamps.some(l => !l.baked)) { bake(); dirty = true; }   // 手機分幾個畫格算完，避免停頓
   if (clock.t !== clock.goal) setTime(clock.t + clamp(clock.goal - clock.t, -dt * 2.6, dt * 2.6), clock.goal);
   const c = cellAt(PXX(player.x), PXY(player.z)), ground = c >= 0 && floorOf[c] >= 0 ? lvl(c) : player.y - CONFIG.eye, y = ground + CONFIG.eye;
   if (Math.abs(y - player.y) > .0005) { player.y += (y - player.y) * (1 - Math.exp(-dt * 14)); dirty = true; }
@@ -1406,39 +1557,45 @@ function step(dt) {
 let lastRoom, lastPrompt;
 function hud() {
   guideHud();
-  const r = roomAt(player.x, player.z); if (r !== lastRoom) { lastRoom = r; $('room').firstChild.textContent = r ? r.name : ''; $('room').lastChild.textContent = r ? `${r.en}　暫定 ${cmOf(r.dim).join('×')} cm` : ''; }
+  const r = roomAt(player.x, player.z); if (r !== lastRoom) { lastRoom = r; $('room').firstChild.textContent = r ? r.name : ''; $('room').children[1].textContent = r ? r.en + '　' : ''; $('room').lastChild.textContent = r ? `暫定 ${cmOf(r.dim).join('×')} cm` : ''; }
   const d = nearDoor(), md = !d && Math.hypot(X(1060) - player.x, Z(643) - player.z) < 1.1 && -Math.sin(player.yaw) > .6;
-  const text = d ? (d.blocked ? '門被擋住了，請退後一步' : `E　${d.goal ? '關閉' : '開啟'}　${d.name}`) : md ? '大門：導覽範圍到此為止' : '';
-  if (text !== lastPrompt) { lastPrompt = text; $('prompt').textContent = text; $('prompt').hidden = !text; }
+  const text = d ? (d.blocked ? '門被擋住了，請退後一步' : `${touch ? '' : 'E　'}${d.goal ? '關閉' : '開啟'}　${d.name}`) : md ? '大門：導覽範圍到此為止' : '';
+  if (text !== lastPrompt) { lastPrompt = text; const act = touch && !!d; $('door').hidden = !act; $('prompt').hidden = !text || act; $(act ? 'door' : 'prompt').textContent = text; }   // 觸控時，開關門提示就是按鈕
   $('alldoors').textContent = doors.some(q => !q.goal) ? '開啟所有門' : '關閉所有門';
 }
-/* 流暢度保險：連續移動時若畫格明顯變慢，逐級降低解析度；降了沒有改善就還原並停止調整 */
-const pace = { n: 0, sum: 0, before: 0, ratio: 0, done: false };
+/* 流暢度保險：連續移動時若畫格明顯變慢，就降一級（手機先降畫質，再降解析度；桌面只降解析度）；降了沒有改善就還原並停止調整 */
+const pace = { n: 0, sum: 0, before: 0, undo: null, done: false };
 function keepPace(ms) {
   if (pace.done || ms > 250) { pace.n = pace.sum = 0; return; } pace.sum += ms; if (++pace.n < 45) return; const avg = pace.sum / pace.n; pace.n = pace.sum = 0;
-  if (pace.before) { if (avg > pace.before * .92) { renderer.setPixelRatio(pace.ratio); resize(); pace.done = true; return; } pace.before = 0; }
-  const r = renderer.getPixelRatio(); if (avg > 24 && r > .8) { pace.before = avg; pace.ratio = r; renderer.setPixelRatio(Math.max(.75, r * .75)); resize(); }
+  if (pace.before) { if (avg > pace.before * .92) { pace.undo(); pace.done = true; return; } pace.before = 0; }
+  if (avg <= 24) return; const { level, scale } = quality;
+  if (coarse && level < QUALITY.length - 1) setQuality(level + 1); else if (renderer.getPixelRatio() > .8) { quality.scale *= .75; resize(); } else return;
+  pace.before = avg; pace.undo = () => { if (quality.level !== level) setQuality(level); quality.scale = scale; resize(); };
 }
-/* 先只畫深度，被牆擋住的房間就不必計算燈光 */
+/* 桌面版先只畫深度，被牆擋住的房間就不必計算燈光；手機的顯示晶片會自行略過被擋住的部分，直接畫一次比較快 */
 const depthOnly = new THREE.MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }), seeThrough = [];
 scene.traverse(o => { if (o.isMesh && (o.material.transparent || o.material.side === THREE.BackSide || o.name === 'mirror')) seeThrough.push(o); });
 function draw(cam) {
+  if (coarse) return renderer.render(scene, cam);
   const on = seeThrough.filter(o => o.visible); on.forEach(o => o.visible = false); scene.overrideMaterial = depthOnly; renderer.autoClear = true; renderer.render(scene, cam);
   scene.overrideMaterial = null; on.forEach(o => o.visible = true); renderer.autoClear = false; renderer.render(scene, cam); renderer.autoClear = true;
 }
+canvas.addEventListener('webglcontextrestored', () => {                  // 手機切到背景時，系統可能收回顯示資源；回來後把只算一次的結果重算
+  const env = makeEnv(); for (const [q] of glossy) q.envMap = env; bakeStale(); if (lampU.uOn.value.x > 0) bake(); renderer.shadowMap.needsUpdate = true; dirty = true;
+});
 let prev = performance.now(), drew = false;
 function frame(now) {
-  const gap = now - prev, dt = Math.min(.05, gap / 1000); prev = now; if (started && dirty && drew) keepPace(gap); drew = dirty; if (started) step(dt);
+  const gap = now - prev, dt = Math.min(.05, gap / 1000); prev = now; if (started && drew) keepPace(gap); if (started) step(dt); drew = dirty;   // 只計算上一個畫格確實有重繪的時間
   if (dirty) { dirty = false; camera.position.set(player.x, player.y, player.z); camera.rotation.set(player.pitch, player.yaw, 0); drawMirrors(); draw(camera); if (started) { hud(); drawMap(); } }
   else if (started && (guide.on || doors.some(d => d.blocked))) hud();
   requestAnimationFrame(frame);
 }
-buildDims(); goHome(); applyStyle(styleNow.i); setTime(CONFIG.startHour); resize(); renderer.shadowMap.needsUpdate = true;
+if (coarse) useTouch(true); buildDims(); goHome(); applyStyle(styleNow.i); setTime(CONFIG.startHour); setQuality(quality.level); renderer.shadowMap.needsUpdate = true;
 for (const q of mirrors) { camera.position.copy(q.p).addScaledVector(q.n, 1.2); camera.lookAt(q.p); drawMirrors(); draw(camera); }   // 載入時先畫一次鏡子，導覽途中第一次看到才不會停頓
 requestAnimationFrame(frame);
-$('go').disabled = $('gotour').disabled = false; $('gotour').textContent = '開始導覽'; $('status').textContent = '需要鍵盤和滑鼠。Three.js 已從網路載入。'; $('gotour').focus();
+$('go').disabled = $('gotour').disabled = false; $('gotour').textContent = '開始導覽'; $('status').textContent = (coarse ? '直拿或橫拿都可以操作。' : '需要鍵盤和滑鼠。') + 'Three.js 已從網路載入。'; if (!coarse) $('gotour').focus();
 setTimeout(() => { guide.route ||= planRoute(); }, 300);                // 先算好路線，按下按鈕時不必等待
-window.tour = { THREE, scene, camera, renderer, player, doors, statics, step, move, overlaps, roomAt, goHome, X, Z, PXX, PXY, PLAN, CONFIG, fittings, pushOut, lamps, lampU, lampStats, bake, clock, setTime, draw, hemi, pace, ceilingMesh, roofMesh, outdoorMesh, outU, blocks, TREES, SHRUBS, POSTS, guide, STOPS, CONFIRMED, planRoute, startGuide, endGuide, pauseGuide, areaText, gapAt, STYLES, styleNow, setStyle, styled, kit, building, sun, redraw: () => { dirty = true; } };
+window.tour = { THREE, scene, camera, renderer, player, doors, statics, step, move, overlaps, roomAt, goHome, X, Z, PXX, PXY, PLAN, CONFIG, fittings, pushOut, lamps, lampU, lampStats, bake, clock, setTime, draw, hemi, pace, ceilingMesh, roofMesh, outdoorMesh, outU, blocks, TREES, SHRUBS, POSTS, guide, STOPS, CONFIRMED, planRoute, startGuide, endGuide, pauseGuide, areaText, gapAt, STYLES, styleNow, setStyle, styled, kit, building, sun, mirrors, quality, QUALITY, setQuality, stick, held, looking: () => !!drag, isTouch: () => touch, useTouch, openSheet, redraw: () => { dirty = true; } };
 </script>
 </body>
 </html>
