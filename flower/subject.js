@@ -56,26 +56,87 @@ const GROUPS = [
   ['leavesLeft', /^leaf_L/], ['leavesRight', /^leaf_R/],
 ];
 
+// ---------- 微風：只在畫的時候移動，外形資料不變；power 是 0 時和定案的樣子完全一樣 ----------
+export const wind = { time: { value: 0 }, power: { value: 0 } };       // 秒；0 無風、1 微風
+const BREEZE = {
+  stem: .0085,                             // 花苞的高度大約往旁邊晃幾公尺，越往下越少，土面是 0
+  nod: .06,                                // 花和花苞自己點頭、轉動的角度（弧度）
+  leaf: .062, petal: .04, lip: .055, bract: .06,       // 葉尖、花瓣尖、唇瓣尖擺動的角度（弧度）
+};
+const breezeShader = `
+uniform float windTime, windPower;
+attribute vec3 hinge, axis;                // 這一片的根部、繞著哪個方向擺
+attribute vec4 bend;                       // 擺多少、時間差、快慢、是不是跟著花一起點頭
+float gust(float t) {                      // 一陣一陣的，弱的時候幾乎停下來
+  return .1 + .9 * smoothstep(.12, .92, .5 + .3 * sin(t * .47 + .2) + .2 * sin(t * .29 - .6));
+}
+vec3 turn(vec3 v, vec3 k, float a) { return v * cos(a) + cross(k, v) * sin(a) + k * dot(k, v) * (1.0 - cos(a)); }
+vec3 nodding(vec3 v) {
+  float t = windTime - hinge.x * 5.0, a = bend.w * windPower * gust(t) * ${BREEZE.nod.toFixed(4)}, p = hinge.x * 31.0;
+  v = turn(v, vec3(0.0, 0.0, 1.0), a * (-.35 + .75 * sin(t * 2.05 + p)));
+  v = turn(v, vec3(0.0, 1.0, 0.0), a * 1.2 * sin(t * 1.43 + p * 1.7));
+  return turn(v, vec3(1.0, 0.0, 0.0), a * (.3 + .8 * sin(t * 2.6 + p * .6)));
+}
+vec3 breeze(vec3 p) {
+  float t = windTime - hinge.x * 5.0, g = gust(t);
+  vec3 v = turn(p - hinge, axis, windPower * bend.x * (g * .35 + (.18 + .82 * g) * (.72 * sin(t * bend.z + bend.y) + .28 * sin(t * bend.z * 2.3 + bend.y * 1.9))));
+  // 整株一起晃：同一個高度、同一個位置的東西移動量相同，所以莖、花、花苞的接點不會分開
+  vec3 at = mix(p, hinge, bend.w);
+  float w = windTime - at.x * 4.0, h = windPower * gust(w) * ${BREEZE.stem.toFixed(4)} * pow(max(at.y, 0.0) / ${HEIGHT.toFixed(4)}, 1.7), q = at.x * 8.0;
+  vec3 lean = vec3(.4 + .6 * sin(w * 1.75 - q), 0.0, .45 * sin(w * 1.32 - q + 1.1)) * h;
+  return hinge + nodding(v) + lean;
+}
+`;
+function breezy(material, name, edit) {
+  material.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, { windTime: wind.time, windPower: wind.power });
+    s.vertexShader = breezeShader + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed = breeze(position);');
+    edit?.(s);
+  };
+  material.customProgramCacheKey = () => name;
+  return material;
+}
+
+// 每一片從哪裡開始擺、往哪個方向擺
+const HEARTS = { L: [590.7, 451.6, 16], R: [667.6, 425, 13] };         // 兩朵花的花心
+function addBreeze(geometry, part, number) {
+  const { ns, nt } = part, p = geometry.attributes.position, count = p.count, middle = Math.floor(nt / 2);
+  const point = (i) => new THREE.Vector3().fromBufferAttribute(p, i * nt + middle);
+  const flower = /^[LR]_(?!bract)/.test(part.name), stem = part.kind === 'stem', bud = part.kind === 'bud', leaf = part.kind === 'leaf';
+  const root = flower ? new THREE.Vector3(...place(...HEARTS[part.name[0]])) : point(0), way = point(ns - 1).sub(root), length = way.length();
+  const axis = new THREE.Vector3(0, 0, -1);
+  if (leaf) { const k = way.x < 0 ? 1 : -1; axis.set(-way.z * k, 0, way.x * k).normalize(); }          // 葉尖上下擺
+  else if (!stem && !bud) axis.crossVectors(way.normalize(), new THREE.Vector3(0, 0, 1)).add(new THREE.Vector3(0, 0, -.4)).normalize();      // 主要是前後顫動
+  const amount = stem || bud || /_core$/.test(part.name) ? 0 : leaf ? BREEZE.leaf : part.kind === 'lip' ? BREEZE.lip : flower ? BREEZE.petal : BREEZE.bract;
+  const speed = leaf ? 2.9 - Math.min(1.3, length * 8) + (number * .37 % .4) : part.kind === 'lip' ? 2.3 : 3.1 + (number * .53 % .7);       // 長的慢、短的快
+  const from = leaf ? (DEPTH[part.name].from ?? 0) * .8 : 0, bend = [], hinge = [], axes = [];
+  for (let i = 0; i < count; i++) {
+    const s = Math.floor(i / nt) / (ns - 1), k = Math.max(0, (s - from) / (1 - from));
+    bend.push(amount * k ** 1.4, number * 2.4, speed, flower || bud ? 1 : 0); hinge.push(root.x, root.y, root.z); axes.push(axis.x, axis.y, axis.z);
+  }
+  geometry.setAttribute('bend', new THREE.Float32BufferAttribute(bend, 4));
+  geometry.setAttribute('hinge', new THREE.Float32BufferAttribute(hinge, 3));
+  geometry.setAttribute('axis', new THREE.Float32BufferAttribute(axes, 3));
+}
+
 // ---------- 材質：直接顯示原圖的顏色，不受燈光影響 ----------
 function sheetMaterial(map) {              // 花瓣、葉子：背面稍微暗一點
   const m = new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide, toneMapped: false });
-  m.onBeforeCompile = (s) => {
+  return breezy(m, 'sheet', (s) => {
     s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>',
       '#include <map_fragment>\n  if (!gl_FrontFacing) diffuseColor.rgb *= vec3(.89, .90, .87);');
-  };
-  return m;
+  });
 }
 function roundMaterial(map) {              // 花莖、花苞：圓的，從哪邊看都是同樣的筆觸和描邊
   const m = new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide, toneMapped: false });
-  m.onBeforeCompile = (s) => {
+  return breezy(m, 'round', (s) => {
     s.vertexShader = 'attribute vec3 along;\nattribute vec2 across;\n' + s.vertexShader.replace('#include <project_vertex>', `
-      vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+      vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.0);
       vec3 toEye = normalize(-mvPosition.xyz);
-      vec3 sideways = normalize(cross(normalize((modelViewMatrix * vec4(along, 0.0)).xyz), toEye));
+      vec3 sideways = normalize(cross(normalize((modelViewMatrix * vec4(nodding(along), 0.0)).xyz), toEye));
       mvPosition.xyz += sideways * across.x + toEye * across.y;
       gl_Position = projectionMatrix * mvPosition;`);
-  };
-  return m;
+  });
 }
 
 // 沿著視線前後移動：從原圖的視點看過去，外形完全不變
@@ -159,7 +220,7 @@ function cupTexture() {
   x.strokeStyle = '#3d3706'; x.lineWidth = 28; x.beginPath(); x.arc(128, 128, 124, 0, 7); x.stroke();
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
-function buildCup([cx, cy, z], material) {
+function buildCup(name, [cx, cy, z], material) {
   const R = 5.2, rings = 6, seg = 32, pos = [], uv = [], idx = [];
   for (let i = 0; i <= rings; i++) for (let j = 0; j <= seg; j++) {
     const r = i / rings, a = j / seg * Math.PI * 2;
@@ -169,7 +230,8 @@ function buildCup([cx, cy, z], material) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
   if (g.attributes.normal.getZ(0) > 0) { for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]]; g.setIndex(idx); }   // 朝後
-  return new THREE.Mesh(g, material);
+  addBreeze(g, { name: `${name === 'flowerLeft' ? 'L' : 'R'}_core`, kind: 'cup', ns: rings + 1, nt: seg + 1 }, 0);         // 跟著花一起動
+  const cup = new THREE.Mesh(g, material); cup.frustumCulled = false; return cup;
 }
 
 // ---------- 底下的土與青苔（原圖是一整片花壇，這塊小土堆是另外加的） ----------
@@ -246,13 +308,14 @@ export async function buildSubject(renderer) {
   const sheet = sheetMaterial(map), solid = roundMaterial(map);
   const root = new THREE.Group(), parts = {};
   for (const [name] of GROUPS) root.add(parts[name] = Object.assign(new THREE.Group(), { name }));
-  for (const part of list) {
+  for (const [number, part] of list.entries()) {
     const { geometry, round } = grid(part), mesh = new THREE.Mesh(geometry, round ? solid : sheet);
+    addBreeze(geometry, part, number);
     mesh.name = part.name; mesh.frustumCulled = false;
     parts[GROUPS.find(([, test]) => test.test(part.name))[0]].add(mesh);
   }
-  const green = new THREE.MeshBasicMaterial({ map: cupTexture(), toneMapped: false });
-  for (const [name, spot] of Object.entries(CUPS)) parts[name].add(buildCup(spot, green));
+  const green = breezy(new THREE.MeshBasicMaterial({ map: cupTexture(), toneMapped: false }), 'cup');
+  for (const [name, spot] of Object.entries(CUPS)) parts[name].add(buildCup(name, spot, green));
   root.add(parts.base = Object.assign(buildBase(mossMap, moss), { name: 'base' }));
   return { root, parts };
 }

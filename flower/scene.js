@@ -1,7 +1,7 @@
 // 場景：鏡頭、背景、拖曳轉動、和原圖比對。花本身在 subject.js。
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { info, buildSubject, eye, target, picture } from './subject.js';
+import { info, buildSubject, eye, target, picture, wind } from './subject.js';
 
 const query = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
 const canvas = $('scene');
@@ -69,7 +69,20 @@ $('front').addEventListener('click', () => {
 });
 controls.addEventListener('start', () => { trip = null; });
 
+// ---------- 微風：開場從原圖的樣子慢慢吹起來；比對時停下來，外形才會和原圖重疊 ----------
+const calm = matchMedia('(prefers-reduced-motion: reduce)');            // 裝置設定「減少動態效果」時不吹
+const frozen = query.has('wind') ? Number(query.get('wind')) : null;     // 檢查用：?wind=8 停在第 8 秒
+let last = null, strength = 0;
+function blow(now) {
+  const dt = Math.min(.1, Math.max(0, (now - (last ?? now)) / 1000)); last = now;
+  if (frozen !== null) { wind.time.value = frozen; wind.power.value = 1; return; }
+  const on = $('compare').hidden && !calm.matches && !query.has('clean');
+  strength = THREE.MathUtils.clamp(strength + (on ? dt / 1.6 : -dt / .4), 0, 1);
+  wind.time.value += dt; wind.power.value = strength * strength * (3 - 2 * strength);
+}
+
 function frame(now) {
+  blow(now);
   if (trip) {
     const x = Math.min(1, Math.max(0, (now - trip.start) / trip.ms)), e = x * x * (3 - 2 * x), s = new THREE.Spherical();
     for (const k of ['radius', 'phi', 'theta']) s[k] = THREE.MathUtils.lerp(trip.from[k], trip.to[k], e);
