@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>插畫裡的蘭花 3D</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+
+  <!-- import map 必須放在模組腳本之前 -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+  <script type="module" src="scene.js"></script>
+</head>
+<body>
+  <canvas id="scene" aria-label="可以轉動的 3D 蘭花"></canvas>
+
+  <div id="compare" hidden>
+    <div id="original"><img src="original.png" alt="原圖"></div>
+    <div id="line"></div>
+    <span class="tag left">原圖</span><span class="tag right">3D</span>
+    <input id="split" type="range" min="0" max="100" value="50" aria-label="左右拖曳，比較原圖和 3D">
+  </div>
+
+  <div id="bar">
+    <button id="front">回到原圖角度</button>
+    <button id="toggle" aria-pressed="false">和原圖比對</button>
+  </div>
+  <p id="error" hidden>3D 花載入失敗，請重新整理。</p>
+</body>
+</html>
